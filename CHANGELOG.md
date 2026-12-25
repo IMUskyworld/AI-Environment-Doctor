@@ -29,6 +29,7 @@
 - **安装超时与清理可观测性**：未显式指定 `--timeout` 时 CUDA/PyTorch 项目安装超时自动放宽到 1800s（其余保持 600s）；
   新增 `cleanup` 检查点记录临时环境删除结果，残留时给出可见提示。
 - `SECURITY.md` 支持版本更新至 `0.2.x`。
+- 文档国际化：默认 `README.md` 改为完整英文版，新增中文完整版 `README.zh-CN.md`，两版顶部互链；仓库链接同步为 `IMUskyworld/AI-Environment-Doctor`。
 
 ## [0.2.0] - 2026-10-20
 

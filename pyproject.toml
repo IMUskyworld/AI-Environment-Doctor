@@ -58,11 +58,11 @@ dev = [
 envdoctor = "envdoctor.cli.main:main"
 
 [project.urls]
-Homepage = "https://github.com/IMUskyworld/envdoctor"
-Repository = "https://github.com/IMUskyworld/envdoctor"
-Issues = "https://github.com/IMUskyworld/envdoctor/issues"
-Changelog = "https://github.com/IMUskyworld/envdoctor/blob/main/CHANGELOG.md"
-Documentation = "https://github.com/IMUskyworld/envdoctor/blob/main/DEVELOPMENT.md"
+Homepage = "https://github.com/IMUskyworld/AI-Environment-Doctor"
+Repository = "https://github.com/IMUskyworld/AI-Environment-Doctor"
+Issues = "https://github.com/IMUskyworld/AI-Environment-Doctor/issues"
+Changelog = "https://github.com/IMUskyworld/AI-Environment-Doctor/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/IMUskyworld/AI-Environment-Doctor/blob/main/DEVELOPMENT.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/envdoctor"]
