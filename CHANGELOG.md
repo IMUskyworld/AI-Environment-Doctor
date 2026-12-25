@@ -5,6 +5,31 @@
 
 ## [Unreleased]
 
+### 修复
+
+- **CUDA 不可用时误报 `runs`**：hard GPU / `+cuXXX` / 显式 CUDA runtime 项目的真实验证现在要求
+  `device` 检查 `cuda_available=True` 且最小模型在 `cuda` 上运行，禁止回退 CPU 判为可运行；
+  检查点 `ERROR`（如超时）不再被忽略为 `runs`。
+- **610.x 新驱动解析失败**：兼容 `nvidia-smi` 新 banner（`KMD Version:` / `CUDA UMD Version:`），
+  并在 banner 解析失败时回退使用 `--query-gpu` CSV 中的 `driver_version` 列。
+- **`--smoke-cmd` 工作目录与 Windows 引号**：冒烟命令改为在目标项目根目录（本地路径或 git clone 目录）执行；
+  Windows 改用原始命令行字符串走 `cmd /d /s /c "..."`，不再拆坏 `python -c "..."` 等内层引号。
+- **Web `run_id` 路径穿越**：严格校验 `YYYYMMDD-HHMMSS-xxxxxxxx` 格式并校验 `resolve()` 边界，
+  拒绝 `..`、分隔符、绝对路径和符号链接逃逸（覆盖 GET/DELETE/verify 任务）。
+- **子进程凭据暴露**：验证子进程改用最小环境白名单，不再向第三方构建/冒烟脚本继承 API key / token；
+  日志、URL 与检查点详情统一脱敏（userinfo、token 查询参数、常见 token 前缀与敏感环境变量值）。
+- **Web 同源校验**：`Origin` 现在精确比较 `(scheme, host, port)`，不再无条件放行任意回环端口；拒绝时关闭连接避免 HTTP keep-alive 错位。
+- **Poetry 版本约束语义**：`~2.10` 正确限制为 `<2.11`（原先误为 `<3.0`），`^1.2.3` 保留下界 patch（`>=1.2.3,<2.0.0`），
+  并修正 `^0.x.y` 规则；修正版本比较中 `<=threshold` 被误判为保证严格低于 `threshold` 的边界问题。
+
+### 新增与变更
+
+- **真卡 GPU 测试套件**：新增 `tests/integration/test_gpu.py`（`pytest.mark.gpu`），覆盖真实 nvidia-smi 解析、
+  驱动矩阵判定、torch cu121 CUDA 最小模型、`CUDA_VISIBLE_DEVICES=-1` 不得误报 `runs` 以及 smoke cwd/引号。
+- **安装超时与清理可观测性**：未显式指定 `--timeout` 时 CUDA/PyTorch 项目安装超时自动放宽到 1800s（其余保持 600s）；
+  新增 `cleanup` 检查点记录临时环境删除结果，残留时给出可见提示。
+- `SECURITY.md` 支持版本更新至 `0.2.x`。
+
 ## [0.2.0] - 2026-10-20
 
 ### 新增

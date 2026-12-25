@@ -16,8 +16,9 @@ from envdoctor.domain.enums import GpuSource
 from envdoctor.domain.models import GpuDevice, GpuInfo
 from envdoctor.subproc import CommandResult, run_command
 
-_DRIVER_RE = re.compile(r"Driver Version:\s*([0-9][0-9.]*)")
-_CUDA_VERSION_RE = re.compile(r"CUDA Version:\s*([0-9]+\.[0-9]+)")
+_DRIVER_RE = re.compile(r"(?:Driver Version|KMD Version):\s*([0-9][0-9.]*)")
+_SMI_BANNER_DRIVER_RE = re.compile(r"NVIDIA-SMI\s+([0-9][0-9.]*)")
+_CUDA_VERSION_RE = re.compile(r"(?:CUDA Version|CUDA UMD Version):\s*([0-9]+\.[0-9]+)")
 _QUERY_FIELDS = ["index", "name", "driver_version", "memory.total", "compute_cap"]
 
 
@@ -33,10 +34,14 @@ def find_smi() -> str | None:
 
 
 def parse_smi_header(text: str) -> tuple[str | None, str | None]:
-    """Parse the default ``nvidia-smi`` banner → (driver_version, driver_max_cuda)."""
+    """Parse the default ``nvidia-smi`` banner → (driver_version, driver_max_cuda).
+
+    Driver 610+ prints ``KMD Version:`` / ``CUDA UMD Version:`` instead of the
+    legacy ``Driver Version:`` / ``CUDA Version:`` labels.
+    """
     driver = None
     cuda = None
-    if match := _DRIVER_RE.search(text):
+    if (match := _DRIVER_RE.search(text)) or (match := _SMI_BANNER_DRIVER_RE.search(text)):
         driver = match.group(1)
     if match := _CUDA_VERSION_RE.search(text):
         cuda = match.group(1)
@@ -58,6 +63,15 @@ def parse_smi_query_csv(text: str) -> list[GpuDevice]:
     return devices
 
 
+def parse_smi_query_driver(text: str) -> str | None:
+    """Extract ``driver_version`` (3rd query column) as a fallback when the banner fails."""
+    for raw_line in text.splitlines():
+        parts = [part.strip() for part in raw_line.split(",")]
+        if len(parts) >= 3 and parts[0].isdigit() and re.fullmatch(r"[0-9][0-9.]*", parts[2]):
+            return parts[2]
+    return None
+
+
 def assess_smi_outputs(query: CommandResult | None, header: CommandResult | None) -> GpuInfo | None:
     """Build a GpuInfo from smi outputs, or None when they are unusable."""
     if query is None or not query.ok or query.returncode != 0:
@@ -68,6 +82,8 @@ def assess_smi_outputs(query: CommandResult | None, header: CommandResult | None
     driver, driver_max_cuda = (None, None)
     if header is not None and header.returncode == 0:
         driver, driver_max_cuda = parse_smi_header(header.stdout)
+    if driver is None:
+        driver = parse_smi_query_driver(query.stdout)
     return GpuInfo(
         present=True,
         source=GpuSource.NVIDIA_SMI,

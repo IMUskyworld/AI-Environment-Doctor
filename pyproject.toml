@@ -85,7 +85,7 @@ addopts = "-q --color=no"
 pythonpath = ["src", "tests"]
 markers = [
     "network: needs network access (real uv venv + index install); skipped unless the machine can reach the index",
-    "gpu: requires a real NVIDIA GPU and driver (skipped by default)",
+    "gpu: requires a real NVIDIA GPU and driver (auto-skipped when no GPU is present)",
     "slow: takes more than a few seconds",
 ]
 

@@ -23,7 +23,7 @@ import httpx
 from envdoctor.domain.enums import CheckpointState
 from envdoctor.domain.models import Checkpoint
 from envdoctor.paths import RunLayout
-from envdoctor.subproc import run_command
+from envdoctor.subproc import redact_secrets, redact_url, run_command
 from envdoctor.verify.planner import VerifyPlan
 from envdoctor.verify.scripts import DEVICE_SCRIPT, MINIMAL_MODEL_SCRIPT
 
@@ -55,8 +55,13 @@ def venv_python_path(env_dir: str) -> str:
 
 
 def check_reachability(url: str, *, timeout_s: float = 5.0) -> bool:
+    from urllib.parse import urlsplit
+
+    # Loopback indexes (e.g. http://127.0.0.1:8080/simple) must never go through a system proxy.
+    is_loopback = (urlsplit(url).hostname or "").lower() in {"127.0.0.1", "localhost", "::1"}
     try:
-        response = httpx.get(url, timeout=timeout_s, follow_redirects=True, headers={"User-Agent": "envdoctor"})
+        with httpx.Client(trust_env=not is_loopback) as client:
+            response = client.get(url, timeout=timeout_s, follow_redirects=True, headers={"User-Agent": "envdoctor"})
         return response.status_code < 500
     except httpx.HTTPError:
         return False
@@ -65,7 +70,7 @@ def check_reachability(url: str, *, timeout_s: float = 5.0) -> bool:
 def _last_meaningful_line(text: str, *, limit: int = 160) -> str:
     for line in reversed(text.strip().splitlines()):
         if line.strip():
-            return line.strip()[:limit]
+            return redact_secrets(line.strip()[:limit])
     return ""
 
 
@@ -104,7 +109,8 @@ class VerifyRunner:
 
     def _write_log(self, checkpoint_id: str, text: str) -> str:
         path = self._run.log_path(checkpoint_id)
-        path.write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8", newline="\n")
+        clean = redact_secrets(text)
+        path.write_text(clean if clean.endswith("\n") else clean + "\n", encoding="utf-8", newline="\n")
         return str(path)
 
     def _write_requirements(self) -> Path:
@@ -160,7 +166,7 @@ class VerifyRunner:
                 id="install",
                 title="安装依赖（uv pip install）",
                 state=CheckpointState.SKIP,
-                skip_reason=f"安装源不可达（预检失败）：{index}",
+                skip_reason=f"安装源不可达（预检失败）：{redact_url(index)}",
                 detail=(
                     "可用 --index-url 指定可达镜像（例如清华镜像 https://pypi.tuna.tsinghua.edu.cn/simple），"
                     "或在 envdoctor.toml 配置 defaults.index_url"
@@ -272,6 +278,18 @@ class VerifyRunner:
             payload,
         )
 
+    def _cuda_device_failure(self, payload: dict) -> str | None:
+        """Return a failure reason when a CUDA-hard project has no usable CUDA device."""
+        has_torch_plan = any(name == "torch" for name, _module in self._plan.ml_modules)
+        if has_torch_plan or "torch" in payload or "torch_error" in payload:
+            if payload.get("torch_error"):
+                return f"项目要求 CUDA，但 torch 初始化报错：{payload['torch_error']}"
+            if payload.get("cuda_available") is not True:
+                return "项目要求 CUDA，但 torch.cuda.is_available()=False（CUDA 驱动异常或设备对框架不可见）"
+        elif "tensorflow" in payload and not payload.get("tensorflow_gpus"):
+            return "项目要求 GPU，但 tensorflow 未检测到任何 GPU 设备"
+        return None
+
     def _run_device(self, env_dir: str) -> Checkpoint:
         checkpoint, payload = self._run_generated_script(
             env_dir, "device", "设备检查（框架版本 / CUDA 可用性）", DEVICE_SCRIPT
@@ -290,6 +308,9 @@ class VerifyRunner:
             if jax_version := payload.get("jax"):
                 parts.append(f"jax {jax_version}（devices={payload.get('jax_devices')}）")
             checkpoint.detail = "；".join(parts) or "未安装 torch / tensorflow / jax，仅确认解释器可执行"
+            if self._plan.require_cuda and (failure := self._cuda_device_failure(payload)):
+                checkpoint.state = CheckpointState.FAIL
+                checkpoint.detail = f"{failure}；{checkpoint.detail}"
         return checkpoint
 
     def _run_minimal_model(self, env_dir: str) -> Checkpoint:
@@ -310,6 +331,15 @@ class VerifyRunner:
             if "jax" in payload:
                 parts.append("jax 张量运算通过")
             checkpoint.detail = "；".join(parts) or "通过"
+            if (
+                self._plan.require_cuda
+                and isinstance(torch_result := payload.get("torch"), dict)
+                and torch_result.get("device") != "cuda"
+            ):
+                checkpoint.state = CheckpointState.FAIL
+                checkpoint.detail = (
+                    f"{checkpoint.detail}（项目要求 CUDA，最小模型未在 cuda 上运行，禁止回退 CPU 判为可运行）"
+                )
         return checkpoint
 
     def _run_smoke(self, env_dir: str, index: int, command: str) -> Checkpoint:
@@ -318,10 +348,18 @@ class VerifyRunner:
             "VIRTUAL_ENV": env_dir,
             "PATH": scripts_dir + os.pathsep + os.environ.get("PATH", ""),
         }
-        argv = ["cmd", "/c", command] if os.name == "nt" else ["sh", "-c", command]
-        result = self._runner(argv, timeout_s=300.0, env_extra=env_extra)
+        cwd = self._plan.project_root if self._plan.project_root and Path(self._plan.project_root).is_dir() else None
+        argv: list[str] | str
+        if os.name == "nt":
+            # Pass a raw string: list2cmdline backslash-escapes inner quotes (\"),
+            # which cmd.exe treats as literals and breaks `python -c "..."`.
+            comspec = os.environ.get("COMSPEC") or "cmd.exe"
+            argv = f'{comspec} /d /s /c "{command.strip()}"'
+        else:
+            argv = ["sh", "-c", command]
+        result = self._runner(argv, timeout_s=300.0, cwd=cwd, env_extra=env_extra)
         checkpoint_id = f"smoke-{index}"
-        log_path = self._write_log(checkpoint_id, f"$ {command}\n\n{result.tail(200)}")
+        log_path = self._write_log(checkpoint_id, f"$ {command}\n# cwd: {cwd or Path.cwd()}\n\n{result.tail(200)}")
         if result.ok:
             return Checkpoint(
                 id=checkpoint_id,
@@ -373,7 +411,12 @@ class VerifyRunner:
                         checkpoints.append(self._run_device(env_dir))
                         checkpoints.append(self._run_minimal_model(env_dir))
                     elif imports_checkpoint.state == CheckpointState.SKIP:
-                        checkpoints.append(self._skip("device", "设备检查（框架版本 / CUDA 可用性）", "无 ML 库可检查"))
+                        device_skip = self._skip("device", "设备检查（框架版本 / CUDA 可用性）", "无 ML 库可检查")
+                        if self._plan.require_cuda:
+                            device_skip.state = CheckpointState.FAIL
+                            device_skip.detail = "项目声明需要 CUDA/GPU，但没有可检查设备状态的 ML 框架"
+                            device_skip.skip_reason = None
+                        checkpoints.append(device_skip)
                         checkpoints.append(self._skip("minimal-model", "最小模型（前向/反向）", "无 ML 库可测试"))
                     for index, command in enumerate(self._plan.smoke_cmds, start=1):
                         checkpoints.append(self._run_smoke(env_dir, index, command))
@@ -383,6 +426,16 @@ class VerifyRunner:
                 self._echo(f"临时环境已保留（--keep-env）：{env_dir}")
             else:
                 shutil.rmtree(env_dir, ignore_errors=True)
+                cleaned = not Path(env_dir).exists()
+                cleanup_checkpoint = Checkpoint(
+                    id="cleanup",
+                    title="临时环境清理",
+                    state=CheckpointState.PASS if cleaned else CheckpointState.ERROR,
+                    detail=f"已删除 {env_dir}" if cleaned else f"清理未完全成功，残留目录：{env_dir}（可手动删除）",
+                )
+                checkpoints.append(cleanup_checkpoint)
+                if not cleaned:
+                    self._echo(f"[yellow]⚠ 临时环境清理未完全成功，残留目录：{env_dir}[/]")
 
         after = user_env_fingerprint()
         checkpoints.append(

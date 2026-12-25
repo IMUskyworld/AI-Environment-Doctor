@@ -162,7 +162,7 @@ def live_server(tmp_path: Path):
 
 def test_http_requires_token(live_server) -> None:
     base, _app_obj = live_server
-    with httpx.Client(timeout=10.0) as client:
+    with httpx.Client(timeout=10.0, trust_env=False) as client:
         assert client.get(f"{base}/").status_code == 403
         assert client.get(f"{base}/api/runs", headers={"X-Envdoctor-Token": "x"}).status_code == 403
         assert client.get(f"{base}/", headers={"X-Envdoctor-Token": TOKEN}).status_code == 200
@@ -172,7 +172,7 @@ def test_http_requires_token(live_server) -> None:
 def test_http_rejects_non_loopback_host_header(live_server) -> None:
     """DNS rebinding 防护：Host 头不是回环地址就拒绝。"""
     base, _app_obj = live_server
-    with httpx.Client(timeout=10.0) as client:
+    with httpx.Client(timeout=10.0, trust_env=False) as client:
         response = client.get(
             f"{base}/api/machine",
             headers={"X-Envdoctor-Token": TOKEN, "Host": "evil.example.com"},
@@ -183,7 +183,7 @@ def test_http_rejects_non_loopback_host_header(live_server) -> None:
 
 def test_http_rejects_cross_origin_post(live_server) -> None:
     base, _app_obj = live_server
-    with httpx.Client(timeout=10.0) as client:
+    with httpx.Client(timeout=10.0, trust_env=False) as client:
         response = client.post(
             f"{base}/api/jobs",
             json={"kind": "analyze", "target": "."},
@@ -197,7 +197,7 @@ def test_http_accepts_same_origin_post(live_server, projects_dir: Path, tmp_path
     """同源 POST 必须被放行（回归：Origin 解析曾把 scheme 当成主机名）。"""
     base, _app_obj = live_server
     headers = {"X-Envdoctor-Token": TOKEN, "Origin": base}
-    with httpx.Client(timeout=60.0) as client:
+    with httpx.Client(timeout=60.0, trust_env=False) as client:
         response = client.post(
             f"{base}/api/jobs",
             json={"kind": "analyze", "target": str(projects_dir / "tiny-ml")},
@@ -233,3 +233,64 @@ def test_http_accepts_same_origin_post(live_server, projects_dir: Path, tmp_path
         assert deleted.status_code == 200
         assert json.loads(deleted.content)["deleted"] == run_id
         assert client.get(f"{base}/api/runs/{run_id}", headers={"X-Envdoctor-Token": TOKEN}).status_code == 404
+
+
+# --- security: run_id traversal & exact same-origin -----------------------------
+
+
+def test_run_id_traversal_rejected_without_touching_outside(tmp_path: Path) -> None:
+    app = _app(tmp_path)
+    outside = tmp_path / "outside-secret"
+    outside.mkdir()
+    (outside / "report.json").write_text('{"secret": true}', encoding="utf-8")
+    (outside / "report.html").write_text("top secret", encoding="utf-8")
+
+    for bad in ("..", ".", "../outside-secret", "..\\outside-secret", "does-not-exist", "%2e%2e"):
+        assert app.get(f"/api/runs/{bad}", token=TOKEN).status == 404
+        assert app.get(f"/api/runs/{bad}/report.html", token=TOKEN).status == 404
+        assert app.delete(f"/api/runs/{bad}", token=TOKEN).status == 404
+        resp = app.post(
+            "/api/jobs",
+            body={"kind": "verify", "run_id": bad, "consent": True},
+            token=TOKEN,
+        )
+        assert resp.status == 404
+        assert (outside / "report.json").is_file()
+
+    # No stray directory created outside runs/ by RunLayout
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".envdoctor", "outside-secret"]
+
+
+def test_run_id_symlink_escape_rejected(tmp_path: Path) -> None:
+    import os
+
+    app = _app(tmp_path)
+    outside = tmp_path / "outside-dir"
+    outside.mkdir()
+    link = app.workdir / "runs" / "20261225-120000-deadbeef"
+    try:
+        os.symlink(outside, link, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"本机不允许创建符号链接：{exc}")
+    assert app.get(f"/api/runs/{link.name}/report.json", token=TOKEN).status == 404
+    assert app.delete(f"/api/runs/{link.name}", token=TOKEN).status == 404
+    assert outside.is_dir()
+
+
+def test_origin_must_match_scheme_host_and_port(live_server) -> None:
+    base, _app_obj = live_server
+    with httpx.Client(timeout=10.0, trust_env=False) as client:
+        for origin in (
+            "http://127.0.0.1:9999",  # same loopback host, different port
+            "http://localhost:9999",
+            f"https://{base.removeprefix('http://')}",  # https scheme mismatch
+            "http://evil.example.com",
+            "null",
+        ):
+            response = client.post(
+                f"{base}/api/jobs",
+                json={"kind": "analyze", "target": "."},
+                headers={"X-Envdoctor-Token": TOKEN, "Origin": origin},
+            )
+            assert response.status_code == 403, origin
+            assert b"ORIGIN_NOT_ALLOWED" in response.content

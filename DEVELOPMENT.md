@@ -104,8 +104,8 @@ envdoctor version            版本信息
 | `--python <X.Y>` | 自动 | 指定验证用解释器（从已发现的解释器里选） |
 | `--index-url <URL>` | 项目自身优先 | 覆盖安装源；只影响验证用临时环境 |
 | `--extra-index-url <URL>` | — | 追加安装源，可重复 |
-| `--smoke-cmd <CMD>` | — | 额外冒烟命令（在临时环境里执行），可重复 |
-| `--timeout <SEC>` | 600 | 单步超时（安装步骤） |
+| `--smoke-cmd <CMD>` | — | 额外冒烟命令（在目标项目根目录下用临时环境执行），可重复 |
+| `--timeout <SEC>` | 自动（600 / CUDA 1800） | 单步超时（安装步骤；未显式指定时 CUDA/PyTorch 项目默认 1800s，其余 600s） |
 | `--explain` | 关 | 附加 AI 解释（§14） |
 | `--html <PATH>` | run 目录 | 指定 HTML 报告输出路径 |
 
@@ -519,8 +519,9 @@ MVP 规则清单（每条都有单元测试）：
 - 安装源优先级：`--index-url`（显式覆盖）> 项目声明的 index-url > 配置默认 > PyPI。
   安装前做一次安装源可达性预检（HEAD 5s）；不可达 → `install` 检查点 **skip** 并给 fix（换源/代理），不空耗超时。
 - 解释器选择：满足 requires-python 的解释器集合中取最高版本；无满足者时给出选项（warn + 用 `--python` 显式指定才继续）。
-- 超时：`venv` 60s、`install` `--timeout`（默认 600s）、其余步骤 120s。
-- 清理：默认删除临时环境（即使失败）；`--keep-env` 保留并在报告中打印路径。**验证环境永远在系统临时目录**（不在项目目录、不在 .envdoctor 内），路径形如 `%TEMP%/envdoctor-verify-<8hex>`。
+- 超时：`venv` 60s、`install` `--timeout`（未显式指定时默认 600s，CUDA/PyTorch 项目自动放宽到 1800s，避免冷缓存下载超时误判）、其余步骤 120s（冒烟 300s）。
+- 清理：默认删除临时环境（即使失败）；`--keep-env` 保留并在报告中打印路径。清理结果写入 `cleanup` 检查点（清理残留会标 `error` 并在控制台提示，但不改变「能否运行」的结论）。**验证环境永远在系统临时目录**（不在项目目录、不在 .envdoctor 内），路径形如 `%TEMP%/envdoctor-verify-<8hex>`。
+- GPU/CUDA 判定：当项目为 `gpu_required_strength=hard`、声明了 `+cuXXX` 或显式 CUDA runtime 时（`VerifyPlan.require_cuda=True`），`device` 检查必须得到 `cuda_available=True` 且 `minimal-model` 必须在 `cuda` 设备上完成；回退到 CPU 会判 `FAIL`，`overall` 判为 `cannot_run`，绝不因静态 probe 看到显卡就误报 `runs`。
 
 ### 12.3 不改用户环境的证据
 
@@ -579,7 +580,7 @@ MVP 规则清单（每条都有单元测试）：
 ```toml
 [defaults]
 index_url = "https://pypi.tuna.tsinghua.edu.cn/simple"   # 可选：验证环境默认安装源
-timeout_s = 600
+timeout_s = 600            # 可选：显式安装超时秒数；不写 = 自动（默认 600，CUDA/PyTorch 1800）
 keep_env = false
 
 [llm]

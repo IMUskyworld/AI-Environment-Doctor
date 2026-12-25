@@ -45,6 +45,24 @@ def _hostname(value: str) -> str:
     return text.split(":", 1)[0]
 
 
+def _origin_tuple(value: str, *, default_scheme: str = "http") -> tuple[str, str, int] | None:
+    """Normalize a ``Host`` header or ``Origin`` URL to ``(scheme, host, port)``."""
+    text = value.strip()
+    if not text:
+        return None
+    raw = text if "://" in text else f"{default_scheme}://{text}"
+    try:
+        parts = urlsplit(raw)
+        scheme = parts.scheme.lower()
+        host = (parts.hostname or "").lower()
+        if not host:
+            return None
+        port = parts.port if parts.port is not None else (443 if scheme == "https" else 80)
+    except ValueError:
+        return None
+    return (scheme, host, port)
+
+
 class WebConsoleServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -83,8 +101,17 @@ class WebConsoleHandler(BaseHTTPRequestHandler):
     def _reject(self, status: int, code: str, message: str) -> None:
         import json
 
+        # Close the connection so an unread request body cannot desync HTTP/1.1 keep-alive.
+        self.close_connection = True
         body = json.dumps({"error": code, "message": message}, ensure_ascii=False).encode("utf-8")
-        self._write(Response(status=status, content_type="application/json; charset=utf-8", body=body))
+        self._write(
+            Response(
+                status=status,
+                content_type="application/json; charset=utf-8",
+                body=body,
+                headers={"Connection": "close"},
+            )
+        )
 
     # -- security --------------------------------------------------------------
 
@@ -96,10 +123,14 @@ class WebConsoleHandler(BaseHTTPRequestHandler):
 
     def _origin_ok(self) -> bool:
         origin = self.headers.get("Origin")
-        if not origin:
+        if origin is None:
             return True  # not a browser-initiated cross-origin request
-        host = self.headers.get("Host", "")
-        return _hostname(origin) == _hostname(host) or _hostname(origin) in LOOPBACK_HOSTS
+        if origin == "null":
+            return False  # sandboxed iframe / opaque origin
+        expected = _origin_tuple(self.headers.get("Host", ""))
+        actual = _origin_tuple(origin)
+        # Exact (scheme, host, port) match; arbitrary loopback ports are NOT same-origin.
+        return expected is not None and actual is not None and actual == expected
 
     def _token(self) -> str | None:
         header = self.headers.get(TOKEN_HEADER)

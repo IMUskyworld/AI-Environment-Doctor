@@ -42,6 +42,41 @@ def test_parse_smi_header_linux() -> None:
     assert cuda == "12.2"
 
 
+def test_parse_smi_header_610_kmd_umd() -> None:
+    driver, cuda = parse_smi_header(_read("win_3090_610.txt"))
+    assert driver == "610.88"
+    assert cuda == "13.3"
+
+    query = CommandResult(
+        argv=["nvidia-smi"],
+        returncode=0,
+        stdout="0, NVIDIA GeForce RTX 3090, 610.88, 24576, 8.6\n",
+    )
+    header = CommandResult(argv=["nvidia-smi"], returncode=0, stdout=_read("win_3090_610.txt"))
+    info = assess_smi_outputs(query, header)
+    assert info is not None
+    assert info.driver_version == "610.88"
+    assert info.driver_max_cuda == "13.3"
+
+
+def test_assess_smi_outputs_csv_driver_fallback() -> None:
+    query = CommandResult(
+        argv=["nvidia-smi"],
+        returncode=0,
+        stdout="0, NVIDIA GeForce RTX 3090, 610.88, 24576, 8.6\n",
+    )
+    bad_header = CommandResult(argv=["nvidia-smi"], returncode=1, stderr="boom")
+    info = assess_smi_outputs(query, bad_header)
+    assert info is not None
+    assert info.driver_version == "610.88"
+    assert info.driver_max_cuda is None
+
+    garbled_header = CommandResult(argv=["nvidia-smi"], returncode=0, stdout="unrecognized banner")
+    info2 = assess_smi_outputs(query, garbled_header)
+    assert info2 is not None
+    assert info2.driver_version == "610.88"
+
+
 def test_parse_smi_query_csv() -> None:
     devices = parse_smi_query_csv(QUERY_WIN)
     assert len(devices) == 1

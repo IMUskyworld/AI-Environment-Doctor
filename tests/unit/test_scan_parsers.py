@@ -112,7 +112,14 @@ def test_pyproject_poetry(tmp_path: Path) -> None:
 def test_poetry_constraint_translation() -> None:
     assert poetry_constraint_to_pep440("^3.10") == ">=3.10,<4.0"
     assert poetry_constraint_to_pep440("^3") == ">=3,<4"
-    assert poetry_constraint_to_pep440("~3.11") == ">=3.11,<4.0"
+    assert poetry_constraint_to_pep440("~3.11") == ">=3.11,<3.12"
+    assert poetry_constraint_to_pep440("~2.10") == ">=2.10,<2.11"
+    assert poetry_constraint_to_pep440("~2.10.0") == ">=2.10.0,<2.11.0"
+    assert poetry_constraint_to_pep440("~2") == ">=2,<3"
+    assert poetry_constraint_to_pep440("^1.2.3") == ">=1.2.3,<2.0.0"
+    assert poetry_constraint_to_pep440("^0.2.3") == ">=0.2.3,<0.3.0"
+    assert poetry_constraint_to_pep440("^0.2") == ">=0.2,<0.3"
+    assert poetry_constraint_to_pep440("^0.0.3") == ">=0.0.3,<0.0.4"
     assert poetry_constraint_to_pep440(">=1.26") == ">=1.26"
     assert poetry_constraint_to_pep440("*") is None
 

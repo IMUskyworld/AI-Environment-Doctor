@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import re
 import shutil
 import time
 from dataclasses import dataclass
@@ -37,6 +38,7 @@ INDEX_FILE = ASSETS_DIR / "index.html"
 
 JSON_TYPE = "application/json; charset=utf-8"
 HTML_TYPE = "text/html; charset=utf-8"
+RUN_ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{8}$")
 
 
 @dataclass
@@ -132,7 +134,7 @@ class WebApp:
                     {"error": "CONSENT_REQUIRED", "message": "真实验证会安装第三方依赖并执行其构建脚本，需要显式同意"},
                     status=400,
                 )
-            if not (self._work.runs_dir / run_id).is_dir():
+            if self._resolve_run_dir(run_id) is None:
                 return json_response({"error": "RUN_NOT_FOUND", "run_id": run_id}, status=404)
             job = self._jobs.submit("verify", self._run_verify, run_id=run_id, consent=True)
             return json_response(job.to_dict(), status=202)
@@ -143,14 +145,27 @@ class WebApp:
             return json_response({"error": "UNAUTHORIZED"}, status=403)
         if not path.startswith("/api/runs/"):
             return json_response({"error": "NOT_FOUND", "path": path}, status=404)
-        run_id = path[len("/api/runs/") :].strip("/")
-        if run_id.endswith("/report.html"):
-            run_id = run_id[: -len("/report.html")]
-        run_dir = self._work.runs_dir / run_id
-        if not run_dir.is_dir():
-            return json_response({"error": "RUN_NOT_FOUND", "run_id": run_id}, status=404)
+        rest = path[len("/api/runs/") :]
+        if rest.endswith("/report.html"):
+            rest = rest[: -len("/report.html")]
+        run_dir = self._resolve_run_dir(rest)
+        if run_dir is None:
+            return json_response({"error": "RUN_NOT_FOUND", "run_id": rest}, status=404)
         shutil.rmtree(run_dir, ignore_errors=True)
-        return json_response({"deleted": run_id})
+        return json_response({"deleted": rest})
+
+    def _resolve_run_dir(self, run_id: str) -> Path | None:
+        """Validate run_id format and ensure the resolved path stays inside runs/."""
+        if not RUN_ID_RE.fullmatch(run_id):
+            return None
+        runs_root = self._work.runs_dir.resolve()
+        try:
+            candidate = (runs_root / run_id).resolve()
+        except OSError:
+            return None
+        if candidate == runs_root or not candidate.is_relative_to(runs_root) or not candidate.is_dir():
+            return None
+        return candidate
 
     # -- pages & assets --------------------------------------------------------
 
@@ -163,8 +178,9 @@ class WebApp:
         rest = path[len("/api/runs/") :]
         if rest.endswith("/report.html"):
             run_id = rest[: -len("/report.html")]
-            report_path = self._work.runs_dir / run_id / "report.html"
-            if not report_path.is_file():
+            run_dir = self._resolve_run_dir(run_id)
+            report_path = run_dir / "report.html" if run_dir is not None else None
+            if report_path is None or not report_path.is_file():
                 return json_response({"error": "REPORT_NOT_FOUND", "run_id": run_id}, status=404)
             return Response(
                 status=200,
@@ -172,8 +188,9 @@ class WebApp:
                 body=report_path.read_bytes(),
             )
         run_id = rest
-        report_path = self._work.runs_dir / run_id / "report.json"
-        if not report_path.is_file():
+        run_dir = self._resolve_run_dir(run_id)
+        report_path = run_dir / "report.json" if run_dir is not None else None
+        if report_path is None or not report_path.is_file():
             return json_response({"error": "REPORT_NOT_FOUND", "run_id": run_id}, status=404)
         return Response(
             status=200,
@@ -254,16 +271,23 @@ class WebApp:
 
     def _run_analyze(self, job: Job) -> dict[str, Any]:
         assert job.target is not None
+        started = time.perf_counter()
         job.phase = "扫描项目"
         job.log(f"扫描目标：{job.target}")
+        scan_started = time.perf_counter()
         scan = scan_target(job.target, work=self._work, refresh=job.refresh)
+        scan_s = round(time.perf_counter() - scan_started, 3)
 
         job.phase = "探查机器"
         job.log("探查 GPU / 驱动 / 解释器 / 工具链")
+        probe_started = time.perf_counter()
         profile = probe_machine()
+        probe_s = round(time.perf_counter() - probe_started, 3)
 
         job.phase = "规则引擎判定"
+        analyze_started = time.perf_counter()
         verdicts = analyze(scan, profile)
+        analyze_s = round(time.perf_counter() - analyze_started, 3)
         overall, reason = decide_overall(verdicts, [])
         job.log(f"判定 {len(verdicts)} 条：overall={overall.value}（{reason}）")
 
@@ -282,7 +306,12 @@ class WebApp:
             overall_reason=reason,
             verify_performed=False,
             explain=None,
-            durations=Durations(),
+            durations=Durations(
+                scan_s=scan_s,
+                probe_s=probe_s,
+                analyze_s=analyze_s,
+                total_s=round(time.perf_counter() - started, 3),
+            ),
         )
         write_json_report(report, run.report_json_path)
         write_html_report(report, run.report_html_path)
@@ -298,12 +327,15 @@ class WebApp:
 
     def _run_verify(self, job: Job) -> dict[str, Any]:
         assert job.run_id is not None
-        run = RunLayout(self._work.runs_dir / job.run_id)
+        run_dir = self._resolve_run_dir(job.run_id)
+        if run_dir is None:
+            raise ValueError(f"非法的 run_id：{job.run_id}")
+        run = RunLayout(run_dir)
         scan = ScanResult.model_validate_json(run.scan_path.read_text(encoding="utf-8"))
         profile = MachineProfile.model_validate_json(run.probe_path.read_text(encoding="utf-8"))
         options = VerifyOptions(
             index_url=self._config.defaults.index_url,
-            timeout_s=float(self._config.defaults.timeout_s),
+            timeout_s=float(self._config.defaults.timeout_s) if self._config.defaults.timeout_s is not None else None,
             keep_env=self._config.defaults.keep_env,
         )
         plan = build_plan(scan, profile, options, self._config)

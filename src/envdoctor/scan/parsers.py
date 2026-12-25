@@ -155,22 +155,44 @@ _TILDE_RE = re.compile(r"^~(\d+)(?:\.(\d+))?(?:\.(\d+))?$")
 
 
 def poetry_constraint_to_pep440(constraint: str) -> str | None:
-    """Translate the common poetry range forms (``^3.10`` / ``~3.11``) to PEP 440."""
+    """Translate the common poetry range forms (``^3.10`` / ``~3.11``) to PEP 440.
+
+    Poetry semantics:
+    - ``^1.2.3`` -> ``>=1.2.3,<2.0.0``; ``^0.2.3`` -> ``>=0.2.3,<0.3.0``; ``^0.0.3`` -> ``>=0.0.3,<0.0.4``
+    - ``~2.10`` / ``~2.10.0`` -> ``>=2.10,<2.11`` / ``>=2.10.0,<2.11.0`` (locks minor)
+    """
     constraint = constraint.strip()
     if constraint in {"*", ""}:
         return None
     if match := _CARET_RE.match(constraint):
-        major = int(match.group(1))
-        minor = int(match.group(2)) if match.group(2) else 0
-        lower = f"{major}.{minor}" if match.group(2) else str(major)
-        upper = f"{major + 1}.0" if match.group(2) else str(major + 1)
-        return f">={lower},<{upper}"
+        major_s, minor_s, patch_s = match.group(1), match.group(2), match.group(3)
+        major = int(major_s)
+        minor = int(minor_s) if minor_s is not None else 0
+        patch = int(patch_s) if patch_s is not None else 0
+        if major > 0 or minor_s is None:
+            lower = (
+                f"{major}"
+                if minor_s is None
+                else (f"{major}.{minor}" if patch_s is None else f"{major}.{minor}.{patch}")
+            )
+            upper = f"{major + 1}" if minor_s is None else (f"{major + 1}.0" if patch_s is None else f"{major + 1}.0.0")
+            return f">={lower},<{upper}"
+        if minor > 0:
+            lower = f"0.{minor}" if patch_s is None else f"0.{minor}.{patch}"
+            upper = f"0.{minor + 1}" if patch_s is None else f"0.{minor + 1}.0"
+            return f">={lower},<{upper}"
+        lower = f"0.0.{patch}"
+        return f">={lower},<0.0.{patch + 1}"
     if match := _TILDE_RE.match(constraint):
-        major = int(match.group(1))
-        if match.group(2) is None:
+        major_s, minor_s, patch_s = match.group(1), match.group(2), match.group(3)
+        major = int(major_s)
+        if minor_s is None:
             return f">={major},<{major + 1}"
-        minor = int(match.group(2))
-        return f">={major}.{minor},<{major + 1}.0"
+        minor = int(minor_s)
+        if patch_s is None:
+            return f">={major}.{minor},<{major}.{minor + 1}"
+        patch = int(patch_s)
+        return f">={major}.{minor}.{patch},<{major}.{minor + 1}.0"
     return constraint
 
 

@@ -105,6 +105,6 @@ def test_invalid_toml_is_a_structured_error(tmp_path: Path) -> None:
 
 def test_default_config_shape() -> None:
     config = EnvDoctorConfig()
-    assert config.defaults.timeout_s == 600
+    assert config.defaults.timeout_s is None  # auto: 600s default, 1800s for CUDA/PyTorch
     assert config.defaults.index_url is None
     assert config.llm.enabled is None

@@ -30,7 +30,7 @@ class LlmConfig(BaseModel):
 
 class DefaultsConfig(BaseModel):
     index_url: str | None = None
-    timeout_s: int = 600
+    timeout_s: int | None = None  # None = auto（默认 600s，CUDA/PyTorch 项目 1800s）
     keep_env: bool = False
 
 

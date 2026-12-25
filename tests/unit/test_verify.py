@@ -109,13 +109,27 @@ def test_build_plan_without_flags_uses_project_index(projects_dir: Path, tmp_pat
 class FakeChild:
     """A fake subprocess layer for VerifyRunner: patterns, not real processes."""
 
-    def __init__(self, *, fail_install: bool = False, fail_venv: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        fail_install: bool = False,
+        fail_venv: bool = False,
+        cuda_available: bool = True,
+        minimal_device: str = "cuda",
+    ) -> None:
         self.calls: list[list[str]] = []
+        self.smoke_cwds: list[str | None] = []
         self.fail_install = fail_install
         self.fail_venv = fail_venv
+        self.cuda_available = cuda_available
+        self.minimal_device = minimal_device
         self.venv_dirs: list[str] = []
 
     def __call__(self, argv, *, timeout_s=30.0, cwd=None, env_extra=None, stdin_data=None):
+        if isinstance(argv, str):
+            self.calls.append([argv])
+            self.smoke_cwds.append(cwd)
+            return CommandResult(argv=[argv], returncode=0, stdout="ok", seconds=0.01)
         self.calls.append(list(argv))
         if len(argv) >= 2 and argv[1] == "venv":
             env_dir = argv[-1]
@@ -135,11 +149,18 @@ class FakeChild:
         if len(argv) >= 2 and argv[1] == "-c":
             return CommandResult(argv=argv, returncode=0, stdout="1.2.3\n", seconds=0.01)
         if argv and str(argv[-1]).endswith("-script.py"):
-            payload = {"python": "3.11.9", "torch": None}
             if "device" in str(argv[-1]):
-                payload = {"python": "3.11.9"}
+                payload = {
+                    "python": "3.11.9",
+                    "torch": "2.4.1+cu121",
+                    "torch_cuda": "12.1",
+                    "cuda_available": self.cuda_available,
+                }
+            else:
+                payload = {"torch": {"ok": True, "device": self.minimal_device}}
             return CommandResult(argv=argv, returncode=0, stdout=json.dumps(payload), seconds=0.01)
         if argv and argv[0] in {"cmd", "sh"}:
+            self.smoke_cwds.append(cwd)
             return CommandResult(argv=argv, returncode=0, stdout="ok", seconds=0.01)
         return CommandResult(argv=argv, returncode=0, seconds=0.01)
 
@@ -238,6 +259,91 @@ def test_runner_no_installable_deps(tmp_path: Path) -> None:
     result = _runner(tmp_path, plan, FakeChild()).run_checks()
     assert result.note is not None
     assert plan.installable is False
+
+
+def test_cuda_hard_plan_rejects_cpu_fallback(projects_dir: Path, tmp_path: Path) -> None:
+    from envdoctor.compat.engine import decide_overall
+
+    plan = _plan(projects_dir, tmp_path, "torch-cu121")
+    assert plan.require_cuda is True
+    assert plan.gpu_strength.value == "hard"
+    assert plan.project_root == str((projects_dir / "torch-cu121").resolve())
+
+    # Simulate CUDA_VISIBLE_DEVICES=-1: torch imports, CUDA reports False, model runs on CPU.
+    child = FakeChild(cuda_available=False, minimal_device="cpu")
+    result = _runner(tmp_path, plan, child).run_checks()
+    states = {checkpoint.id: checkpoint.state for checkpoint in result.checkpoints}
+    assert states["install"] == CheckpointState.PASS
+    assert states["device"] == CheckpointState.FAIL
+    assert states["minimal-model"] == CheckpointState.FAIL
+    overall, reason = decide_overall([], result.checkpoints)
+    assert overall.value == "cannot_run"
+    assert "设备检查" in reason
+
+
+def test_cuda_hard_plan_accepts_real_cuda(projects_dir: Path, tmp_path: Path) -> None:
+    from envdoctor.compat.engine import decide_overall
+
+    plan = _plan(projects_dir, tmp_path, "torch-cu121")
+    result = _runner(tmp_path, plan, FakeChild(cuda_available=True, minimal_device="cuda")).run_checks()
+    overall, _ = decide_overall([], result.checkpoints)
+    assert overall.value == "runs"
+
+
+def test_soft_gpu_plan_allows_cpu_fallback(tmp_path: Path) -> None:
+    from envdoctor.domain.enums import RequirementStrength
+    from support import make_scan
+
+    scan = make_scan(
+        [Dependency(name="torch", specifier=None, source="requirements.txt")],
+        strength=RequirementStrength.SOFT,
+    )
+    plan = build_plan(scan, make_profile(), VerifyOptions(), EnvDoctorConfig())
+    assert plan.require_cuda is False
+    plan.ml_modules.append(("torch", "torch"))
+    runner = _runner(tmp_path, plan, FakeChild(cuda_available=False, minimal_device="cpu"))
+    device_result = runner._run_device(str(tmp_path))
+    model_result = runner._run_minimal_model(str(tmp_path))
+    assert device_result.state == CheckpointState.PASS
+    assert model_result.state == CheckpointState.PASS
+
+
+def test_smoke_runs_in_project_root_and_preserves_quotes(projects_dir: Path, tmp_path: Path) -> None:
+    import os
+
+    if os.name != "nt":
+        import pytest
+
+        pytest.skip("Windows cmd quoting test")
+    from envdoctor.subproc import run_command
+
+    target_dir = projects_dir / "torch-cu121"
+    plan = _plan(projects_dir, tmp_path, "torch-cu121", smoke_cmds=['python -c "import os; print(os.getcwd())"'])
+    runner = VerifyRunner(
+        run=RunLayout(tmp_path / "run-smoke"),
+        plan=plan,
+        uv_path=UV,
+        runner=run_command,
+    )
+    cp1 = runner._run_smoke(str(tmp_path), 1, 'python -c "import os; print(os.getcwd())"')
+    assert cp1.state == CheckpointState.PASS, cp1.detail
+    assert str(target_dir.resolve()).lower() in (cp1.detail or "").lower()
+
+    cp2 = runner._run_smoke(str(tmp_path), 2, 'python -c "import sys; print(sys.argv[1])" "hello world" && echo done')
+    assert cp2.state == CheckpointState.PASS, cp2.detail
+
+    marker = tmp_path / "smoke-redirect.txt"
+    cp3 = runner._run_smoke(str(tmp_path), 3, f'python -c "print(123)" > "{marker}"')
+    assert cp3.state == CheckpointState.PASS, cp3.detail
+    assert marker.read_text(encoding="utf-8").strip() == "123"
+
+
+def test_smoke_uses_target_cwd_with_fake_runner(projects_dir: Path, tmp_path: Path) -> None:
+    plan = _plan(projects_dir, tmp_path, "torch-cu121", smoke_cmds=["python train.py"])
+    child = FakeChild()
+    result = _runner(tmp_path, plan, child).run_checks()
+    assert child.smoke_cwds == [str((projects_dir / "torch-cu121").resolve())]
+    assert {c.id: c.state for c in result.checkpoints}["smoke-1"] == CheckpointState.PASS
 
 
 # --- helpers ------------------------------------------------------------------

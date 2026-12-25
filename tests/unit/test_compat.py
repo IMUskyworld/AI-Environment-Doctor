@@ -94,6 +94,7 @@ def test_may_install_at_or_above() -> None:
     assert _may_install_at_or_above(["==2.10.1"], "2.11") is False
     assert _may_install_at_or_above([">=2.16"], "2.11") is True
     assert _may_install_at_or_above(["<2.11"], "2.11") is False
+    assert _may_install_at_or_above(["<=2.11"], "2.11") is True  # <= allows 2.11 itself
     assert _may_install_at_or_above([">=2.9"], "2.11") is True
 
 

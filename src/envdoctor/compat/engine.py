@@ -134,8 +134,10 @@ def _specifier_blocks_at_or_above(spec: Any, threshold: Version) -> bool:
         version = Version(spec.version.rstrip(".*"))
     except InvalidVersion:
         return False
-    if spec.operator in {"<=", "<"}:
+    if spec.operator == "<":
         return version <= threshold
+    if spec.operator == "<=":
+        return version < threshold
     if spec.operator == "==" and ".*" not in spec.version:
         return version < threshold
     return False
@@ -760,6 +762,13 @@ def decide_overall(
         ]
         if blocking:
             return Overall.UNKNOWN, f"关键检查点未完成：{blocking[0].title}"
+        errored = [
+            checkpoint
+            for checkpoint in checkpoints
+            if checkpoint.state == CheckpointState.ERROR and checkpoint.id != "cleanup"
+        ]
+        if errored:
+            return Overall.UNKNOWN, f"检查点执行超时或异常，无法确认可运行：{errored[0].title}"
         reason = "全部必需检查点通过"
         if warn_count:
             reason += f"；{warn_count} 条注意事项"

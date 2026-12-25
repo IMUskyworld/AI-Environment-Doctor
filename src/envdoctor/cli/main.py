@@ -246,7 +246,9 @@ def doctor(
     index_url: str | None = typer.Option(None, "--index-url", help="验证环境安装源（覆盖项目配置）"),
     extra_index_url: list[str] | None = typer.Option(None, "--extra-index-url", help="追加安装源，可重复"),
     smoke_cmd: list[str] | None = typer.Option(None, "--smoke-cmd", help="额外冒烟命令，可重复"),
-    timeout_s: float | None = typer.Option(None, "--timeout", help="安装步骤超时（秒；默认 600 或配置值）"),
+    timeout_s: float | None = typer.Option(
+        None, "--timeout", help="安装步骤超时（秒；默认 600，CUDA/PyTorch 项目默认 1800）"
+    ),
     config_path: str | None = typer.Option(
         None, "--config", help="配置文件路径（默认 ./envdoctor.toml，其次用户级配置）"
     ),
@@ -286,7 +288,11 @@ def doctor(
             python_version=python_version,
             index_url=index_url,
             extra_index_urls=list(extra_index_url or []),
-            timeout_s=timeout_s if timeout_s is not None else float(config.defaults.timeout_s),
+            timeout_s=(
+                timeout_s
+                if timeout_s is not None
+                else (float(config.defaults.timeout_s) if config.defaults.timeout_s is not None else None)
+            ),
             keep_env=keep_env or config.defaults.keep_env,
             smoke_cmds=list(smoke_cmd or []),
         )

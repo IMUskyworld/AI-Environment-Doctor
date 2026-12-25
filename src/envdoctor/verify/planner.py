@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from envdoctor.config import EnvDoctorConfig
-from envdoctor.domain.enums import MlRole
+from envdoctor.domain.enums import MlRole, RequirementStrength
 from envdoctor.domain.models import Dependency, Interpreter, MachineProfile, ScanResult
 
 IMPORT_MODULES: dict[str, str] = {
@@ -60,7 +61,7 @@ class VerifyOptions:
     python_version: str | None = None
     index_url: str | None = None
     extra_index_urls: list[str] = field(default_factory=list)
-    timeout_s: float = 600.0
+    timeout_s: float | None = None  # None = auto (600s default, 1800s for CUDA/PyTorch)
     keep_env: bool = False
     smoke_cmds: list[str] = field(default_factory=list)
 
@@ -79,6 +80,9 @@ class VerifyPlan:
     timeout_s: float
     ml_modules: list[tuple[str, str]]
     warnings: list[str]
+    gpu_strength: RequirementStrength = RequirementStrength.NONE
+    require_cuda: bool = False
+    project_root: str | None = None
 
     @property
     def installable(self) -> bool:
@@ -201,6 +205,18 @@ def build_plan(
     if no_stable_import:
         warnings.append(f"以下依赖不参与 import 冒烟（导入代价高或依赖 GPU 初始化）：{', '.join(no_stable_import)}")
 
+    gpu_strength = scan.cuda.gpu_required_strength
+    require_cuda = (
+        gpu_strength == RequirementStrength.HARD
+        or scan.cuda.requested_runtime is not None
+        or any("+cu" in line.lower() for line in requirement_lines)
+    )
+    project_root = scan.target.path if Path(scan.target.path).is_dir() else None
+    timeout_s = options.timeout_s
+    if timeout_s is None:
+        heavy_torch = require_cuda or any(line.lower().startswith(("torch", "nvidia-")) for line in requirement_lines)
+        timeout_s = 1800.0 if heavy_torch else 600.0
+
     return VerifyPlan(
         interpreter=interpreter,
         interpreter_reason=interpreter_reason,
@@ -211,7 +227,10 @@ def build_plan(
         skipped_groups=skipped_groups,
         smoke_cmds=list(options.smoke_cmds),
         keep_env=options.keep_env,
-        timeout_s=options.timeout_s,
+        timeout_s=timeout_s,
         ml_modules=ml_modules,
         warnings=warnings,
+        gpu_strength=gpu_strength,
+        require_cuda=require_cuda,
+        project_root=project_root,
     )
