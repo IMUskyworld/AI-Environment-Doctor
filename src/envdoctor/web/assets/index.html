@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-default-lang="__ENVDOCTOR_LANG__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,6 +19,8 @@
   header h1 { font-size: 17px; margin: 0; letter-spacing: .3px; }
   header .meta { color: var(--dim); font-size: 13px; }
   header .spacer { flex: 1; }
+  select { padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border);
+           background: #21262e; color: var(--text); font: inherit; }
   main { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 18px;
          max-width: 1500px; margin: 0 auto; padding: 18px 20px 60px; }
   @media (max-width: 880px) { main { grid-template-columns: 1fr; } }
@@ -78,50 +80,54 @@
 </head>
 <body>
 <header>
-  <h1>envdoctor · Web 控制台</h1>
-  <span class="meta" id="machine-line">正在读取机器画像…</span>
+  <h1 data-i18n="title">envdoctor · Web 控制台</h1>
+  <span class="meta" id="machine-line" data-i18n="machineLoading">正在读取机器画像…</span>
   <span class="spacer"></span>
-  <span class="meta" id="conn">连接中…</span>
+  <span class="meta" id="conn" data-i18n="connecting">连接中…</span>
+  <select id="lang-select" data-i18n-aria-label="langLabel" aria-label="界面语言">
+    <option value="zh">中文</option>
+    <option value="en">English</option>
+  </select>
 </header>
 
 <main>
   <div>
     <section>
-      <h2>目标</h2>
+      <h2 data-i18n="target">目标</h2>
       <div class="row">
-        <input type="text" id="target" placeholder="本地路径或 git URL，例如 . 或 https://github.com/owner/repo">
+        <input type="text" id="target" data-i18n-placeholder="targetPlaceholder" placeholder="本地路径或 git URL，例如 . 或 https://github.com/owner/repo">
       </div>
       <div class="row">
-        <button class="primary" id="btn-scan">扫描并判定</button>
-        <button id="btn-refresh-clone" title="忽略克隆缓存重新 clone">强制刷新</button>
-        <button id="btn-cwd" title="填入服务进程的工作目录">当前目录</button>
+        <button class="primary" id="btn-scan" data-i18n="scanBtn">扫描并判定</button>
+        <button id="btn-refresh-clone" data-i18n="refreshClone" data-i18n-title="refreshCloneTitle" title="忽略克隆缓存重新 clone">强制刷新</button>
+        <button id="btn-cwd" data-i18n="cwdBtn" data-i18n-title="cwdBtnTitle" title="填入服务进程的工作目录">当前目录</button>
       </div>
-      <div class="row hint" id="scan-hint">只做静态分析：读依赖文件、探查本机、按规则库判定，不安装任何东西。</div>
+      <div class="row hint" id="scan-hint" data-i18n="scanHint">只做静态分析：读依赖文件、探查本机、按规则库判定，不安装任何东西。</div>
     </section>
 
     <section>
-      <h2>真实验证</h2>
+      <h2 data-i18n="verify">真实验证</h2>
       <label class="consent">
         <input type="checkbox" id="consent">
-        <span>我理解：验证会在<b>系统临时目录</b>创建一次性环境，<b>真实安装</b>第三方依赖并执行其构建脚本
+        <span data-i18n-html="consentHtml">我理解：验证会在<b>系统临时目录</b>创建一次性环境，<b>真实安装</b>第三方依赖并执行其构建脚本
         （会联网、耗流量、执行对方代码），验证后环境被删除，本机真实环境不受影响。</span>
       </label>
       <div class="row">
-        <button id="btn-verify" disabled>开始真实验证</button>
-        <a id="link-report" href="#" target="_blank" rel="noopener" style="display:none">打开完整报告 ↗</a>
+        <button id="btn-verify" disabled data-i18n="verifyBtn">开始真实验证</button>
+        <a id="link-report" href="#" target="_blank" rel="noopener" style="display:none" data-i18n="openReport">打开完整报告 ↗</a>
       </div>
-      <div class="row hint" id="verify-hint">先扫描一个目标，再对它做实测验证。</div>
+      <div class="row hint" id="verify-hint" data-i18n="verifyHintInitial">先扫描一个目标，再对它做实测验证。</div>
     </section>
 
     <section>
-      <h2>机器画像</h2>
+      <h2 data-i18n="machine">机器画像</h2>
       <div class="kv" id="machine"></div>
     </section>
 
     <section>
-      <h2>历史运行</h2>
+      <h2 data-i18n="history">历史运行</h2>
       <ul class="runs" id="runs"></ul>
-      <div class="row"><button id="btn-reload-runs" class="danger">刷新列表</button></div>
+      <div class="row"><button id="btn-reload-runs" class="danger" data-i18n="reloadRuns">刷新列表</button></div>
     </section>
   </div>
 
@@ -129,23 +135,23 @@
     <div id="banner-host"></div>
 
     <section>
-      <h2>判定明细</h2>
+      <h2 data-i18n="verdicts">判定明细</h2>
       <table>
-        <thead><tr><th style="width:96px">状态</th><th style="width:96px">方面</th><th>结论</th></tr></thead>
-        <tbody id="verdicts"><tr><td colspan="3" class="hint">还没有结果，先在左侧选一个目标。</td></tr></tbody>
+        <thead><tr><th style="width:96px" data-i18n="state">状态</th><th style="width:96px" data-i18n="aspect">方面</th><th data-i18n="verdict">结论</th></tr></thead>
+        <tbody id="verdicts"><tr><td colspan="3" class="hint" data-i18n="noResults">还没有结果，先在左侧选一个目标。</td></tr></tbody>
       </table>
     </section>
 
     <section id="checkpoints-section" style="display:none">
-      <h2>真实验证检查点</h2>
+      <h2 data-i18n="checkpoints">真实验证检查点</h2>
       <table>
-        <thead><tr><th style="width:96px">状态</th><th>步骤</th><th style="width:80px">耗时</th><th style="width:38%">说明</th></tr></thead>
+        <thead><tr><th style="width:96px" data-i18n="state">状态</th><th data-i18n="step">步骤</th><th style="width:80px" data-i18n="duration">耗时</th><th style="width:38%" data-i18n="notes">说明</th></tr></thead>
         <tbody id="checkpoints"></tbody>
       </table>
     </section>
 
     <section>
-      <h2>运行日志 <span class="hint" id="job-phase"></span></h2>
+      <h2><span data-i18n="runLog">运行日志</span> <span class="hint" id="job-phase"></span></h2>
       <pre class="log" id="log">等待任务…</pre>
     </section>
   </div>
@@ -158,10 +164,187 @@
   const $ = (id) => document.getElementById(id);
   let currentRun = null;
   let pollTimer = null;
+  let logLines = [];
+
+  const I18N = {
+    zh: {
+      title: "envdoctor · Web 控制台",
+      langLabel: "界面语言",
+      machineLoading: "正在读取机器画像…",
+      connecting: "连接中…",
+      target: "目标",
+      targetPlaceholder: "本地路径或 git URL，例如 . 或 https://github.com/owner/repo",
+      scanBtn: "扫描并判定",
+      refreshClone: "强制刷新",
+      refreshCloneTitle: "忽略克隆缓存重新 clone",
+      cwdBtn: "当前目录",
+      cwdBtnTitle: "填入服务进程的工作目录",
+      scanHint: "只做静态分析：读依赖文件、探查本机、按规则库判定，不安装任何东西。",
+      verify: "真实验证",
+      consentHtml: "我理解：验证会在<b>系统临时目录</b>创建一次性环境，<b>真实安装</b>第三方依赖并执行其构建脚本（会联网、耗流量、执行对方代码），验证后环境被删除，本机真实环境不受影响。",
+      verifyBtn: "开始真实验证",
+      openReport: "打开完整报告 ↗",
+      verifyHintInitial: "先扫描一个目标，再对它做实测验证。",
+      verifyHintWaiting: "先扫描一个目标，再对它做实测验证。",
+      verifyHintTarget: "将对 {0} 执行实测验证。",
+      machine: "机器画像",
+      history: "历史运行",
+      reloadRuns: "刷新列表",
+      verdicts: "判定明细",
+      state: "状态",
+      aspect: "方面",
+      verdict: "结论",
+      noResults: "还没有结果，先在左侧选一个目标。",
+      checkpoints: "真实验证检查点",
+      step: "步骤",
+      duration: "耗时",
+      notes: "说明",
+      runLog: "运行日志",
+      logIdle: "等待任务…",
+      sys: "系统",
+      python: "Python",
+      interpreters: "解释器",
+      toolchain: "工具链",
+      gpu: "GPU",
+      memory: "内存",
+      tempDisk: "临时盘",
+      tempDiskFree: "{0} GiB 可用",
+      unknown: "未知",
+      reasonUnknown: "原因未知",
+      gpuDetected: "已检测到",
+      gpuNotDetected: "未检测到",
+      gpuLinePresent: "（驱动 {0}，CUDA ≤ {1}）",
+      gpuLineAbsent: "未检测到（{0}）",
+      connected: "已连接 · {0} 个解释器",
+      connFailed: "连接失败：{0}",
+      runsEmpty: "还没有历史运行",
+      runsFailed: "读取历史运行失败：{0}",
+      openRunFailed: "打开运行失败：{0}",
+      fix: "修复：",
+      evidence: "证据（{0}）",
+      noVerdicts: "没有判定",
+      startLabelScan: "扫描 {0}",
+      startLabelVerify: "真实验证 {0}",
+      startFailed: "✗ 启动失败：{0}",
+      liveLogs: "── 实时日志 ──",
+      done: "✓ 完成：{0}",
+      failed: "✗ 失败：{0}",
+      pollFailed: "轮询失败：{0}",
+      needTarget: "请填写目标路径或 git URL",
+      needConsent: "请先勾选知情同意（真实验证会安装并执行第三方代码）",
+      scanFirst: "先扫描一个目标"
+    },
+    en: {
+      title: "envdoctor · Web console",
+      langLabel: "Interface language",
+      machineLoading: "Loading machine profile…",
+      connecting: "Connecting…",
+      target: "Target",
+      targetPlaceholder: "Local path or git URL, e.g. . or https://github.com/owner/repo",
+      scanBtn: "Scan & analyze",
+      refreshClone: "Force refresh",
+      refreshCloneTitle: "Ignore the clone cache and re-clone",
+      cwdBtn: "Current directory",
+      cwdBtnTitle: "Fill in the server process working directory",
+      scanHint: "Static analysis only: reads dependency files, probes this machine, and applies the rule base; nothing is installed.",
+      verify: "Real verification",
+      consentHtml: "I understand: verification creates a throwaway environment in the <b>system temp directory</b>, <b>actually installs</b> third-party dependencies and runs their build scripts (network access, traffic, third-party code execution); the environment is deleted afterwards and the real machine environment is untouched.",
+      verifyBtn: "Start real verification",
+      openReport: "Open full report ↗",
+      verifyHintInitial: "Scan a target first, then run real verification on it.",
+      verifyHintWaiting: "Scan a target first, then run real verification on it.",
+      verifyHintTarget: "Real verification will be run on {0}.",
+      machine: "Machine profile",
+      history: "Run history",
+      reloadRuns: "Reload list",
+      verdicts: "Verdicts",
+      state: "State",
+      aspect: "Aspect",
+      verdict: "Verdict",
+      noResults: "No results yet — pick a target on the left.",
+      checkpoints: "Verification checkpoints",
+      step: "Step",
+      duration: "Time",
+      notes: "Notes",
+      runLog: "Run log",
+      logIdle: "Waiting for a job…",
+      sys: "OS",
+      python: "Python",
+      interpreters: "Interpreters",
+      toolchain: "Toolchain",
+      gpu: "GPU",
+      memory: "Memory",
+      tempDisk: "Temp drive",
+      tempDiskFree: "{0} GiB free",
+      unknown: "unknown",
+      reasonUnknown: "reason unknown",
+      gpuDetected: "detected",
+      gpuNotDetected: "not detected",
+      gpuLinePresent: " (driver {0}, CUDA ≤ {1})",
+      gpuLineAbsent: "not detected ({0})",
+      connected: "Connected · {0} interpreter(s)",
+      connFailed: "Connection failed: {0}",
+      runsEmpty: "No run history yet",
+      runsFailed: "Failed to load run history: {0}",
+      openRunFailed: "Failed to open run: {0}",
+      fix: "Fix: ",
+      evidence: "Evidence ({0})",
+      noVerdicts: "No verdicts",
+      startLabelScan: "Scan {0}",
+      startLabelVerify: "Real verification {0}",
+      startFailed: "✗ Failed to start: {0}",
+      liveLogs: "── Live logs ──",
+      done: "✓ Done: {0}",
+      failed: "✗ Failed: {0}",
+      pollFailed: "Poll failed: {0}",
+      needTarget: "Please enter a target path or git URL",
+      needConsent: "Please tick informed consent first (real verification installs and runs third-party code)",
+      scanFirst: "Scan a target first"
+    }
+  };
+
+  function normalizeLang(value) {
+    if (!value) return null;
+    const v = String(value).trim().toLowerCase().replace(/_/g, "-");
+    if (v === "zh" || v === "zh-cn" || v === "zh-hans" || v === "cn" || v === "chinese") return "zh";
+    if (v === "en" || v === "en-us" || v === "en-gb" || v === "english") return "en";
+    return null;
+  }
+
+  function initialLang() {
+    let fromUrl = null;
+    try { fromUrl = normalizeLang(new URLSearchParams(window.location.search).get("lang")); } catch (e) { fromUrl = null; }
+    let stored = null;
+    try { stored = normalizeLang(window.localStorage.getItem("envdoctor.lang")); } catch (e) { stored = null; }
+    const fromServer = normalizeLang(document.documentElement.getAttribute("data-default-lang"));
+    return fromUrl || stored || fromServer || "zh";
+  }
+
+  let LANG = initialLang();
+
+  function t(key) {
+    const table = I18N[LANG] || I18N.zh;
+    const template = Object.prototype.hasOwnProperty.call(table, key) ? table[key] : (I18N.zh[key] || key);
+    const args = Array.prototype.slice.call(arguments, 1);
+    return template.replace(/\{(\d+)\}/g, function (match, index) {
+      return args[Number(index)] !== undefined ? String(args[Number(index)]) : match;
+    });
+  }
+
+  function applyStaticText() {
+    document.documentElement.lang = LANG === "en" ? "en" : "zh-CN";
+    document.title = t("title");
+    document.querySelectorAll("[data-i18n]").forEach(function (el) { el.textContent = t(el.getAttribute("data-i18n")); });
+    document.querySelectorAll("[data-i18n-html]").forEach(function (el) { el.innerHTML = t(el.getAttribute("data-i18n-html")); });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach(function (el) { el.setAttribute("placeholder", t(el.getAttribute("data-i18n-placeholder"))); });
+    document.querySelectorAll("[data-i18n-title]").forEach(function (el) { el.setAttribute("title", t(el.getAttribute("data-i18n-title"))); });
+    document.querySelectorAll("[data-i18n-aria-label]").forEach(function (el) { el.setAttribute("aria-label", t(el.getAttribute("data-i18n-aria-label"))); });
+    $("lang-select").value = LANG;
+  }
 
   async function api(path, options) {
     const opts = Object.assign({ headers: {} }, options || {});
-    opts.headers = Object.assign({ "X-Envdoctor-Token": TOKEN }, opts.headers || {});
+    opts.headers = Object.assign({ "X-Envdoctor-Token": TOKEN, "X-Envdoctor-Lang": LANG }, opts.headers || {});
     if (opts.body && typeof opts.body !== "string") {
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(opts.body);
@@ -177,11 +360,15 @@
     return data;
   }
 
-  function log(line) {
+  function renderLog() {
     const box = $("log");
-    if (box.textContent === "等待任务…") box.textContent = "";
-    box.textContent += (box.textContent ? "\n" : "") + line;
+    box.textContent = logLines.length ? logLines.join("\n") : t("logIdle");
     box.scrollTop = box.scrollHeight;
+  }
+
+  function log(line) {
+    logLines.push(line);
+    renderLog();
   }
 
   function stateClass(state) {
@@ -192,43 +379,48 @@
     return "state-na";
   }
 
+  function escapeHtml(value) {
+    return String(value === null || value === undefined ? "" : value)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
   async function loadMachine() {
     try {
       const profile = await api("/api/machine");
       const gpu = profile.gpu;
       const gpuText = gpu.present
-        ? gpu.devices.map(function (d) { return d.name; }).join(", ") + "（驱动 " + (gpu.driver_version || "未知") + "，CUDA ≤ " + (gpu.driver_max_cuda || "未知") + "）"
-        : "未检测到（" + (gpu.reason || "原因未知") + "）";
+        ? gpu.devices.map(function (d) { return d.name; }).join(", ") +
+          t("gpuLinePresent", gpu.driver_version || t("unknown"), gpu.driver_max_cuda || t("unknown"))
+        : t("gpuLineAbsent", gpu.reason || t("reasonUnknown"));
       $("machine-line").textContent =
         profile.os.name + " " + profile.os.release + " · Python " + profile.python.version +
-        " · uv " + (profile.tooling.uv || "—") + " · GPU " + (gpu.present ? "已检测到" : "未检测到");
-      $("conn").textContent = "已连接 · " + profile.interpreters.length + " 个解释器";
+        " · uv " + (profile.tooling.uv || "—") + " · GPU " + (gpu.present ? t("gpuDetected") : t("gpuNotDetected"));
+      $("conn").textContent = t("connected", profile.interpreters.length);
       $("machine").innerHTML = [
-        ["系统", profile.os.name + " " + profile.os.release + " " + profile.os.arch],
-        ["Python", profile.python.version],
-        ["解释器", profile.interpreters.map(function (i) { return i.version + " (" + i.source + ")"; }).join("、") || "—"],
-        ["工具链", "uv " + (profile.tooling.uv || "—") + " · pip " + (profile.tooling.pip || "—") +
+        [t("sys"), profile.os.name + " " + profile.os.release + " " + profile.os.arch],
+        [t("python"), profile.python.version],
+        [t("interpreters"), profile.interpreters.map(function (i) { return i.version + " (" + i.source + ")"; }).join(", ") || "—"],
+        [t("toolchain"), "uv " + (profile.tooling.uv || "—") + " · pip " + (profile.tooling.pip || "—") +
                    " · git " + (profile.tooling.git || "—") + " · conda " + (profile.tooling.conda || "—")],
-        ["GPU", gpuText],
-        ["内存", profile.memory_bytes ? (profile.memory_bytes / 1073741824).toFixed(1) + " GiB" : "—"],
-        ["临时盘", profile.temp_disk_free_bytes ? (profile.temp_disk_free_bytes / 1073741824).toFixed(1) + " GiB 可用" : "—"]
-      ].map(function (pair) { return "<div>" + pair[0] + "</div><div>" + escapeHtml(pair[1]) + "</div>"; }).join("");
+        [t("gpu"), gpuText],
+        [t("memory"), profile.memory_bytes ? (profile.memory_bytes / 1073741824).toFixed(1) + " GiB" : "—"],
+        [t("tempDisk"), profile.temp_disk_free_bytes ? t("tempDiskFree", (profile.temp_disk_free_bytes / 1073741824).toFixed(1)) : "—"]
+      ].map(function (pair) { return "<div>" + escapeHtml(pair[0]) + "</div><div>" + escapeHtml(pair[1]) + "</div>"; }).join("");
       if (!$("target").value && profile.cwd) { $("target").value = profile.cwd; }
     } catch (err) {
-      $("conn").textContent = "连接失败：" + err.message;
+      $("conn").textContent = t("connFailed", err.message);
     }
   }
 
-  function escapeHtml(value) {
-    return String(value === null || value === undefined ? "" : value)
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  function setEmptyVerdicts() {
+    $("verdicts").innerHTML = '<tr><td colspan="3" class="hint">' + escapeHtml(t("noResults")) + "</td></tr>";
   }
 
   async function loadRuns() {
     try {
       const runs = await api("/api/runs");
       const host = $("runs");
-      if (!runs.length) { host.innerHTML = '<li class="hint">还没有历史运行</li>'; return; }
+      if (!runs.length) { host.innerHTML = '<li class="hint">' + escapeHtml(t("runsEmpty")) + "</li>"; return; }
       host.innerHTML = runs.map(function (run) {
         const label = run.target || run.run_id;
         const state = run.overall ? run.overall : "—";
@@ -241,8 +433,15 @@
         item.addEventListener("click", function () { openRun(item.getAttribute("data-run")); });
       });
     } catch (err) {
-      log("读取历史运行失败：" + err.message);
+      log(t("runsFailed", err.message));
     }
+  }
+
+  function updateReportLink(runId) {
+    const link = $("link-report");
+    link.href = "/api/runs/" + encodeURIComponent(runId) + "/report.html?token=" + encodeURIComponent(TOKEN) +
+      "&lang=" + encodeURIComponent(LANG);
+    link.style.display = "";
   }
 
   async function openRun(runId) {
@@ -251,13 +450,11 @@
       currentRun = runId;
       renderReport(report);
       $("btn-verify").disabled = false;
-      $("verify-hint").textContent = "将对 " + (report.target && report.target.original || runId) + " 执行实测验证。";
-      const link = $("link-report");
-      link.href = "/api/runs/" + encodeURIComponent(runId) + "/report.html?token=" + encodeURIComponent(TOKEN);
-      link.style.display = "";
+      $("verify-hint").textContent = t("verifyHintTarget", (report.target && report.target.original) || runId);
+      updateReportLink(runId);
       loadRuns();
     } catch (err) {
-      log("打开运行失败：" + err.message);
+      log(t("openRunFailed", err.message));
     }
   }
 
@@ -273,15 +470,15 @@
         return '<div class="ev">· ' + escapeHtml(item.detail) +
           (item.source ? " <i>— " + escapeHtml(item.source) + "</i>" : "") + "</div>";
       }).join("");
-      const fix = verdict.fix ? '<div class="fix">修复：' + escapeHtml(verdict.fix.text) +
+      const fix = verdict.fix ? '<div class="fix">' + escapeHtml(t("fix")) + escapeHtml(verdict.fix.text) +
         (verdict.fix.command ? " <code>" + escapeHtml(verdict.fix.command) + "</code>" : "") + "</div>" : "";
-      const details = evidence ? "<details><summary>证据（" + verdict.evidence.length + "）</summary>" + evidence + "</details>" : "";
+      const details = evidence ? "<details><summary>" + escapeHtml(t("evidence", verdict.evidence.length)) + "</summary>" + evidence + "</details>" : "";
       return "<tr><td><span class='pill " + stateClass(verdict.state) + "'>" + escapeHtml(verdict.state) + "</span></td>" +
         "<td class='summary'>" + escapeHtml(verdict.aspect) + "</td>" +
         "<td><div class='title'>" + escapeHtml(verdict.title) + "</div>" +
         "<div class='summary'>" + escapeHtml(verdict.summary) + "</div>" + fix + details + "</td></tr>";
     }).join("");
-    $("verdicts").innerHTML = rows || '<tr><td colspan="3" class="hint">没有判定</td></tr>';
+    $("verdicts").innerHTML = rows || '<tr><td colspan="3" class="hint">' + escapeHtml(t("noVerdicts")) + "</td></tr>";
 
     const checkpoints = report.checkpoints || [];
     if (checkpoints.length) {
@@ -299,11 +496,12 @@
   }
 
   function startJob(payload, label) {
-    $("log").textContent = "";
+    logLines = [];
+    renderLog();
     log("▶ " + label);
     api("/api/jobs", { method: "POST", body: payload })
       .then(function (job) { pollJob(job.id); })
-      .catch(function (err) { log("✗ 启动失败：" + err.message); });
+      .catch(function (err) { log(t("startFailed", err.message)); });
   }
 
   function pollJob(jobId) {
@@ -314,37 +512,65 @@
       api("/api/jobs/" + jobId).then(function (job) {
         $("job-phase").innerHTML = job.state === "running" ? '<span class="busy"></span>' + escapeHtml(job.phase) : escapeHtml(job.phase);
         const all = job.logs || [];
-        if (all.length < seenLogs) { seenLogs = 0; $("log").textContent = ""; }
+        if (all.length < seenLogs) { seenLogs = 0; logLines = []; renderLog(); }
         all.slice(seenLogs).forEach(log);
         seenLogs = all.length;
         const live = (job.live_logs || []).join("\n");
         if (live && live !== lastLive) {
           lastLive = live;
-          log("── 实时日志 ──");
+          log(t("liveLogs"));
           job.live_logs.forEach(function (line) { log(line); });
         }
         if (job.state === "done") {
-          log("✓ 完成：" + JSON.stringify(job.result));
+          log(t("done", JSON.stringify(job.result)));
           if (job.result && job.result.run_id) { openRun(job.result.run_id); }
           loadRuns();
           return;
         }
         if (job.state === "failed") {
-          log("✗ 失败：" + job.error);
+          log(t("failed", job.error));
           return;
         }
         pollTimer = setTimeout(tick, 700);
       }).catch(function (err) {
-        log("轮询失败：" + err.message);
+        log(t("pollFailed", err.message));
       });
     };
     tick();
   }
 
+  function switchLang(next) {
+    const normalized = normalizeLang(next) || "zh";
+    LANG = normalized;
+    try { window.localStorage.setItem("envdoctor.lang", LANG); } catch (e) { /* storage may be disabled */ }
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("lang", LANG);
+      window.history.replaceState(null, "", url.toString());
+    } catch (e) { /* history may be unavailable */ }
+    applyStaticText();
+    renderLog();
+    if (currentRun) {
+      openRun(currentRun);
+    } else {
+      setEmptyVerdicts();
+      $("verify-hint").textContent = t("verifyHintInitial");
+      updateReportLinkDummy();
+    }
+    loadMachine();
+    loadRuns();
+  }
+
+  function updateReportLinkDummy() {
+    $("link-report").style.display = "none";
+  }
+
+  $("lang-select").addEventListener("change", function () { switchLang(this.value); });
+
   $("btn-scan").addEventListener("click", function () {
     const target = $("target").value.trim();
-    if (!target) { log("请填写目标路径或 git URL"); return; }
-    startJob({ kind: "analyze", target: target, refresh: $("btn-refresh-clone").dataset.on === "1" }, "扫描 " + target);
+    if (!target) { log(t("needTarget")); return; }
+    startJob({ kind: "analyze", target: target, refresh: $("btn-refresh-clone").dataset.on === "1", lang: LANG }, t("startLabelScan", target));
   });
   $("btn-refresh-clone").addEventListener("click", function () {
     this.dataset.on = this.dataset.on === "1" ? "0" : "1";
@@ -354,12 +580,14 @@
     api("/api/machine").then(function (profile) { $("target").value = profile.cwd || "."; });
   });
   $("btn-verify").addEventListener("click", function () {
-    if (!$("consent").checked) { log("请先勾选知情同意（真实验证会安装并执行第三方代码）"); return; }
-    if (!currentRun) { log("先扫描一个目标"); return; }
-    startJob({ kind: "verify", run_id: currentRun, consent: true }, "真实验证 " + currentRun);
+    if (!$("consent").checked) { log(t("needConsent")); return; }
+    if (!currentRun) { log(t("scanFirst")); return; }
+    startJob({ kind: "verify", run_id: currentRun, consent: true, lang: LANG }, t("startLabelVerify", currentRun));
   });
   $("btn-reload-runs").addEventListener("click", loadRuns);
 
+  applyStaticText();
+  renderLog();
   loadMachine();
   loadRuns();
 })();

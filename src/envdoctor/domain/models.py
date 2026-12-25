@@ -210,6 +210,7 @@ class ExplainResult(BaseModel):
 class Report(BaseModel):
     schema_version: str = SCHEMA_VERSION
     tool: ToolInfo
+    language: str = "zh"
     run_id: str
     generated_at: str
     overall: Overall

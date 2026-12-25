@@ -113,6 +113,7 @@ class PackageCudaRequirement:
     min_version: str
     cuda: str
     note: str
+    note_en: str
     source_name: str
     source_url: str
 
@@ -129,6 +130,7 @@ def load_package_cuda_requirements() -> list[PackageCudaRequirement]:
                 min_version=str(item["min_version"]),
                 cuda=str(item["cuda"]),
                 note=str(item.get("note", "")),
+                note_en=str(item.get("note_en", "")),
                 source_name=str(source.get("name", "")),
                 source_url=str(source.get("url", "")),
             )

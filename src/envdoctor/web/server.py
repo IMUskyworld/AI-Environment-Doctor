@@ -22,6 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from envdoctor.config import EnvDoctorConfig
+from envdoctor.i18n import L, language, normalize_language, resolve_language
 from envdoctor.paths import WorkLayout
 from envdoctor.web.app import Response, WebApp
 
@@ -140,6 +141,16 @@ class WebConsoleHandler(BaseHTTPRequestHandler):
         values = query.get("token") or []
         return values[0] if values else None
 
+    def _request_lang(self) -> str | None:
+        """Explicit language from ``?lang=`` or ``X-Envdoctor-Lang`` (None = server default)."""
+        query = parse_qs(urlsplit(self.path).query)
+        candidates = [*(query.get("lang") or []), self.headers.get("X-Envdoctor-Lang")]
+        for raw in candidates:
+            normalized = normalize_language(raw)
+            if normalized is not None:
+                return normalized
+        return None
+
     # -- verbs -----------------------------------------------------------------
 
     def do_GET(self) -> None:
@@ -152,22 +163,34 @@ class WebConsoleHandler(BaseHTTPRequestHandler):
         self._dispatch("DELETE")
 
     def _dispatch(self, method: str) -> None:
+        lang = self._request_lang()
+        app = self.console.app
         if not self._host_ok():
-            self._reject(403, "HOST_NOT_ALLOWED", "只接受回环地址的 Host 头")
+            with language(app.request_language(lang)):
+                self._reject(
+                    403,
+                    "HOST_NOT_ALLOWED",
+                    L("只接受回环地址的 Host 头", "Only loopback Host headers are accepted"),
+                )
             return
         if method in {"POST", "DELETE"} and not self._origin_ok():
-            self._reject(403, "ORIGIN_NOT_ALLOWED", "跨来源请求被拒绝")
+            with language(app.request_language(lang)):
+                self._reject(
+                    403,
+                    "ORIGIN_NOT_ALLOWED",
+                    L("跨来源请求被拒绝", "Cross-origin request rejected"),
+                )
             return
         path = urlsplit(self.path).path
         token = self._token()
         if method == "GET":
-            self._write(self.console.app.get(path, token=token))
+            self._write(app.get(path, token=token, lang=lang))
             return
         if method == "DELETE":
-            self._write(self.console.app.delete(path, token=token))
+            self._write(app.delete(path, token=token, lang=lang))
             return
         body = self._read_body()
-        self._write(self.console.app.post(path, body=body, token=token))
+        self._write(app.post(path, body=body, token=token, lang=lang))
 
     def _read_body(self) -> dict:
         try:
@@ -197,12 +220,16 @@ def build_app(
     workdir: str | None = None,
     token: str | None = None,
     config: EnvDoctorConfig | None = None,
+    default_lang: str | None = None,
 ) -> tuple[WebApp, str]:
     """Create the console app and its access token."""
     resolved = Path(workdir).resolve() if workdir else Path.cwd() / ".envdoctor"
     work = WorkLayout(resolved)
     session_token = token or secrets.token_urlsafe(24)
-    return WebApp(work=work, token=session_token, config=config), session_token
+    return (
+        WebApp(work=work, token=session_token, config=config, default_lang=default_lang),
+        session_token,
+    )
 
 
 def run_console(
@@ -213,17 +240,31 @@ def run_console(
     config: EnvDoctorConfig | None = None,
     open_browser: bool = True,
     allow_remote: bool = False,
+    default_lang: str | None = None,
 ) -> int:
     """Run the console until interrupted. Returns a process exit code."""
-    app, token = build_app(workdir=workdir, config=config)
+    app, token = build_app(workdir=workdir, config=config, default_lang=default_lang)
     server = WebConsoleServer((host, port), app, allow_remote=allow_remote)
     actual_port = server.server_address[1]
     url = f"http://{host}:{actual_port}/?token={token}"
-    print(f"envdoctor web console → {url}", flush=True)
-    print(f"工作目录：{app.workdir}", flush=True)
-    print("仅监听本机；按 Ctrl+C 停止。", flush=True)
-    if allow_remote:
-        print("⚠ 已允许非回环访问：任何能访问该端口的人都可以触发诊断（仍需令牌）。", flush=True)
+    config_lang = config.language if config is not None else None
+    active = resolve_language(explicit=app.default_lang, config=config_lang)
+    with language(active):
+        print(L(f"envdoctor web 控制台 → {url}", f"envdoctor web console → {url}"), flush=True)
+        print(L(f"工作目录：{app.workdir}", f"Working directory: {app.workdir}"), flush=True)
+        print(
+            L("仅监听本机；按 Ctrl+C 停止。", "Listening on loopback only; press Ctrl+C to stop."),
+            flush=True,
+        )
+        if allow_remote:
+            print(
+                L(
+                    "⚠ 已允许非回环访问：任何能访问该端口的人都可以触发诊断（仍需令牌）。",
+                    "⚠ Non-loopback access is enabled: anyone who can reach this port can trigger "
+                    "diagnostics (the token is still required).",
+                ),
+                flush=True,
+            )
     if open_browser:
         try:
             webbrowser.open(url)
@@ -232,7 +273,7 @@ def run_console(
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\n已停止。")
+        print(L("\n已停止。", "\nStopped."))
     finally:
         server.server_close()
     return 0

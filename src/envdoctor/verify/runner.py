@@ -22,12 +22,16 @@ import httpx
 
 from envdoctor.domain.enums import CheckpointState
 from envdoctor.domain.models import Checkpoint
+from envdoctor.i18n import L
 from envdoctor.paths import RunLayout
 from envdoctor.subproc import redact_secrets, redact_url, run_command
 from envdoctor.verify.planner import VerifyPlan
 from envdoctor.verify.scripts import DEVICE_SCRIPT, MINIMAL_MODEL_SCRIPT
 
 UV_MISSING_REASON = "未找到 uv；真实验证依赖 uv 创建一次性环境（安装说明：https://docs.astral.sh/uv/）"
+UV_MISSING_REASON_EN = (
+    "uv not found; real verification needs uv to create a throwaway environment (install: https://docs.astral.sh/uv/)"
+)
 DEFAULT_INDEX = "https://pypi.org/simple"
 COVERED_FRAMEWORKS = {"torch", "tensorflow", "jax"}
 
@@ -87,6 +91,27 @@ def _parse_json_output(text: str) -> dict | None:
     return None
 
 
+def _join(parts: list[str]) -> str:
+    return L("；", "; ").join(parts)
+
+
+def _uv_missing_reason() -> str:
+    return L(UV_MISSING_REASON, UV_MISSING_REASON_EN)
+
+
+def _title(checkpoint_id: str) -> str:
+    titles = {
+        "venv": L("创建临时环境（uv venv）", "Create throwaway environment (uv venv)"),
+        "install": L("安装依赖（uv pip install）", "Install dependencies (uv pip install)"),
+        "imports": L("import 冒烟测试", "Import smoke test"),
+        "device": L("设备检查（框架版本 / CUDA 可用性）", "Device check (framework version / CUDA availability)"),
+        "minimal-model": L("最小模型（前向/反向）", "Minimal model (forward/backward)"),
+        "cleanup": L("临时环境清理", "Clean up throwaway environment"),
+        "user-env-unchanged": L("用户环境未被修改", "User environment was not modified"),
+    }
+    return titles[checkpoint_id]
+
+
 class VerifyRunner:
     def __init__(
         self,
@@ -142,16 +167,20 @@ class VerifyRunner:
         if result.ok and Path(venv_python_path(env_dir)).exists():
             return Checkpoint(
                 id="venv",
-                title="创建临时环境（uv venv）",
+                title=_title("venv"),
                 state=CheckpointState.PASS,
                 seconds=result.seconds,
                 detail=f"{self._plan.interpreter.version} → {env_dir}",
                 log_path=log_path,
             )
-        detail = _last_meaningful_line(result.stderr) or result.error or f"退出码 {result.returncode}"
+        detail = (
+            _last_meaningful_line(result.stderr)
+            or result.error
+            or L(f"退出码 {result.returncode}", f"exit code {result.returncode}")
+        )
         return Checkpoint(
             id="venv",
-            title="创建临时环境（uv venv）",
+            title=_title("venv"),
             state=CheckpointState.ERROR if result.timed_out else CheckpointState.FAIL,
             seconds=result.seconds,
             detail=detail,
@@ -164,12 +193,17 @@ class VerifyRunner:
         if not self._reachability(index):
             return Checkpoint(
                 id="install",
-                title="安装依赖（uv pip install）",
+                title=_title("install"),
                 state=CheckpointState.SKIP,
-                skip_reason=f"安装源不可达（预检失败）：{redact_url(index)}",
-                detail=(
+                skip_reason=L(
+                    f"安装源不可达（预检失败）：{redact_url(index)}",
+                    f"Package index unreachable (preflight failed): {redact_url(index)}",
+                ),
+                detail=L(
                     "可用 --index-url 指定可达镜像（例如清华镜像 https://pypi.tuna.tsinghua.edu.cn/simple），"
-                    "或在 envdoctor.toml 配置 defaults.index_url"
+                    "或在 envdoctor.toml 配置 defaults.index_url",
+                    "Use --index-url to point at a reachable mirror (e.g. https://pypi.tuna.tsinghua.edu.cn/simple), "
+                    "or set defaults.index_url in envdoctor.toml",
                 ),
             )
         argv = [
@@ -190,16 +224,22 @@ class VerifyRunner:
         if result.ok:
             return Checkpoint(
                 id="install",
-                title="安装依赖（uv pip install）",
+                title=_title("install"),
                 state=CheckpointState.PASS,
                 seconds=result.seconds,
-                detail=_last_meaningful_line(result.stderr) or _last_meaningful_line(result.stdout) or "安装完成",
+                detail=_last_meaningful_line(result.stderr)
+                or _last_meaningful_line(result.stdout)
+                or L("安装完成", "installation completed"),
                 log_path=log_path,
             )
-        detail = _last_meaningful_line(result.stderr) or result.error or f"退出码 {result.returncode}"
+        detail = (
+            _last_meaningful_line(result.stderr)
+            or result.error
+            or L(f"退出码 {result.returncode}", f"exit code {result.returncode}")
+        )
         return Checkpoint(
             id="install",
-            title="安装依赖（uv pip install）",
+            title=_title("install"),
             state=CheckpointState.ERROR if result.timed_out else CheckpointState.FAIL,
             seconds=result.seconds,
             detail=detail,
@@ -208,7 +248,11 @@ class VerifyRunner:
 
     def _run_imports(self, env_dir: str) -> Checkpoint:
         if not self._plan.ml_modules:
-            return self._skip("imports", "import 冒烟测试", "未检测到需要导入的 ML 库")
+            return self._skip(
+                "imports",
+                _title("imports"),
+                L("未检测到需要导入的 ML 库", "No ML library requiring an import was detected"),
+            )
         python = venv_python_path(env_dir)
         started = time.perf_counter()
         lines: list[str] = []
@@ -229,18 +273,18 @@ class VerifyRunner:
         if failures:
             return Checkpoint(
                 id="imports",
-                title="import 冒烟测试",
+                title=_title("imports"),
                 state=CheckpointState.FAIL,
                 seconds=seconds,
-                detail="；".join(failures[:3]),
+                detail=_join(failures[:3]),
                 log_path=log_path,
             )
         return Checkpoint(
             id="imports",
-            title="import 冒烟测试",
+            title=_title("imports"),
             state=CheckpointState.PASS,
             seconds=seconds,
-            detail="；".join(passed[:5]),
+            detail=_join(passed[:5]),
             log_path=log_path,
         )
 
@@ -272,7 +316,7 @@ class VerifyRunner:
                 seconds=result.seconds,
                 detail=_last_meaningful_line(result.stderr)
                 or _last_meaningful_line(result.stdout)
-                or f"退出码 {result.returncode}",
+                or L(f"退出码 {result.returncode}", f"exit code {result.returncode}"),
                 log_path=log_path,
             ),
             payload,
@@ -283,62 +327,94 @@ class VerifyRunner:
         has_torch_plan = any(name == "torch" for name, _module in self._plan.ml_modules)
         if has_torch_plan or "torch" in payload or "torch_error" in payload:
             if payload.get("torch_error"):
-                return f"项目要求 CUDA，但 torch 初始化报错：{payload['torch_error']}"
+                return L(
+                    f"项目要求 CUDA，但 torch 初始化报错：{payload['torch_error']}",
+                    f"Project requires CUDA, but torch initialization failed: {payload['torch_error']}",
+                )
             if payload.get("cuda_available") is not True:
-                return "项目要求 CUDA，但 torch.cuda.is_available()=False（CUDA 驱动异常或设备对框架不可见）"
+                return L(
+                    "项目要求 CUDA，但 torch.cuda.is_available()=False（CUDA 驱动异常或设备对框架不可见）",
+                    "Project requires CUDA, but torch.cuda.is_available()=False "
+                    "(CUDA driver problem or the device is invisible to the framework)",
+                )
         elif "tensorflow" in payload and not payload.get("tensorflow_gpus"):
-            return "项目要求 GPU，但 tensorflow 未检测到任何 GPU 设备"
+            return L(
+                "项目要求 GPU，但 tensorflow 未检测到任何 GPU 设备",
+                "Project requires a GPU, but tensorflow detected no GPU device",
+            )
         return None
 
     def _run_device(self, env_dir: str) -> Checkpoint:
-        checkpoint, payload = self._run_generated_script(
-            env_dir, "device", "设备检查（框架版本 / CUDA 可用性）", DEVICE_SCRIPT
-        )
+        checkpoint, payload = self._run_generated_script(env_dir, "device", _title("device"), DEVICE_SCRIPT)
         if checkpoint.state == CheckpointState.PASS and payload is not None:
             parts: list[str] = []
             if torch_version := payload.get("torch"):
                 parts.append(
-                    f"torch {torch_version}（cuda={payload.get('torch_cuda')}，"
-                    f"available={payload.get('cuda_available')}）"
+                    L(
+                        f"torch {torch_version}（cuda={payload.get('torch_cuda')}，"
+                        f"available={payload.get('cuda_available')}）",
+                        f"torch {torch_version} (cuda={payload.get('torch_cuda')}, "
+                        f"available={payload.get('cuda_available')})",
+                    )
                 )
             if devices := payload.get("devices"):
-                parts.append("设备：" + ", ".join(str(item) for item in devices))
+                parts.append(L("设备：", "devices: ") + ", ".join(str(item) for item in devices))
             if tf_version := payload.get("tensorflow"):
-                parts.append(f"tensorflow {tf_version}（gpus={payload.get('tensorflow_gpus')}）")
+                parts.append(
+                    L(
+                        f"tensorflow {tf_version}（gpus={payload.get('tensorflow_gpus')}）",
+                        f"tensorflow {tf_version} (gpus={payload.get('tensorflow_gpus')})",
+                    )
+                )
             if jax_version := payload.get("jax"):
-                parts.append(f"jax {jax_version}（devices={payload.get('jax_devices')}）")
-            checkpoint.detail = "；".join(parts) or "未安装 torch / tensorflow / jax，仅确认解释器可执行"
+                parts.append(
+                    L(
+                        f"jax {jax_version}（devices={payload.get('jax_devices')}）",
+                        f"jax {jax_version} (devices={payload.get('jax_devices')})",
+                    )
+                )
+            checkpoint.detail = _join(parts) or L(
+                "未安装 torch / tensorflow / jax，仅确认解释器可执行",
+                "torch / tensorflow / jax not installed; only confirmed the interpreter runs",
+            )
             if self._plan.require_cuda and (failure := self._cuda_device_failure(payload)):
                 checkpoint.state = CheckpointState.FAIL
-                checkpoint.detail = f"{failure}；{checkpoint.detail}"
+                checkpoint.detail = _join([failure, checkpoint.detail])
         return checkpoint
 
     def _run_minimal_model(self, env_dir: str) -> Checkpoint:
         covered = COVERED_FRAMEWORKS & {name for name, _module in self._plan.ml_modules}
         if not covered:
             return self._skip(
-                "minimal-model", "最小模型（前向/反向）", "依赖中没有 torch / tensorflow / jax，无最小模型可跑"
+                "minimal-model",
+                _title("minimal-model"),
+                L(
+                    "依赖中没有 torch / tensorflow / jax，无最小模型可跑",
+                    "Dependencies include no torch / tensorflow / jax; no minimal model to run",
+                ),
             )
         checkpoint, payload = self._run_generated_script(
-            env_dir, "minimal-model", "最小模型（前向/反向）", MINIMAL_MODEL_SCRIPT
+            env_dir, "minimal-model", _title("minimal-model"), MINIMAL_MODEL_SCRIPT
         )
         if checkpoint.state == CheckpointState.PASS and payload is not None:
             parts = []
             if torch_result := payload.get("torch"):
                 parts.append(f"torch device={torch_result.get('device')}")
             if "tensorflow" in payload:
-                parts.append("tensorflow 张量运算通过")
+                parts.append(L("tensorflow 张量运算通过", "tensorflow tensor op passed"))
             if "jax" in payload:
-                parts.append("jax 张量运算通过")
-            checkpoint.detail = "；".join(parts) or "通过"
+                parts.append(L("jax 张量运算通过", "jax tensor op passed"))
+            checkpoint.detail = _join(parts) or L("通过", "passed")
             if (
                 self._plan.require_cuda
                 and isinstance(torch_result := payload.get("torch"), dict)
                 and torch_result.get("device") != "cuda"
             ):
                 checkpoint.state = CheckpointState.FAIL
-                checkpoint.detail = (
-                    f"{checkpoint.detail}（项目要求 CUDA，最小模型未在 cuda 上运行，禁止回退 CPU 判为可运行）"
+                checkpoint.detail = L(
+                    f"{checkpoint.detail}（项目要求 CUDA，最小模型未在 cuda 上运行，禁止回退 CPU 判为可运行）",
+                    f"{checkpoint.detail} (project requires CUDA but the minimal model did not run on cuda; "
+                    "CPU fallback is not accepted as runnable)",
                 )
         return checkpoint
 
@@ -360,23 +436,24 @@ class VerifyRunner:
         result = self._runner(argv, timeout_s=300.0, cwd=cwd, env_extra=env_extra)
         checkpoint_id = f"smoke-{index}"
         log_path = self._write_log(checkpoint_id, f"$ {command}\n# cwd: {cwd or Path.cwd()}\n\n{result.tail(200)}")
+        title = L(f"冒烟命令：{command}", f"Smoke command: {command}")
         if result.ok:
             return Checkpoint(
                 id=checkpoint_id,
-                title=f"冒烟命令：{command}",
+                title=title,
                 state=CheckpointState.PASS,
                 seconds=result.seconds,
-                detail=_last_meaningful_line(result.stdout) or "退出码 0",
+                detail=_last_meaningful_line(result.stdout) or L("退出码 0", "exit code 0"),
                 log_path=log_path,
             )
         return Checkpoint(
             id=checkpoint_id,
-            title=f"冒烟命令：{command}",
+            title=title,
             state=CheckpointState.ERROR if result.timed_out else CheckpointState.FAIL,
             seconds=result.seconds,
             detail=_last_meaningful_line(result.stderr)
             or _last_meaningful_line(result.stdout)
-            or f"退出码 {result.returncode}",
+            or L(f"退出码 {result.returncode}", f"exit code {result.returncode}"),
             log_path=log_path,
         )
 
@@ -385,13 +462,19 @@ class VerifyRunner:
     def run_checks(self) -> VerifyResult:
         if self._uv is None:
             return VerifyResult(
-                checkpoints=[self._skip("venv", "创建临时环境（uv venv）", UV_MISSING_REASON)],
-                note="未找到 uv，已跳过真实验证",
+                checkpoints=[self._skip("venv", _title("venv"), _uv_missing_reason())],
+                note=L("未找到 uv，已跳过真实验证", "uv not found; real verification skipped"),
             )
         if self._plan.interpreter is None:
             return VerifyResult(checkpoints=[], note=self._plan.interpreter_reason)
         if not self._plan.installable:
-            return VerifyResult(checkpoints=[], note="项目未声明任何可安装的 pip 依赖，跳过真实验证")
+            return VerifyResult(
+                checkpoints=[],
+                note=L(
+                    "项目未声明任何可安装的 pip 依赖，跳过真实验证",
+                    "Project declares no installable pip dependencies; skipping real verification",
+                ),
+            )
 
         before = user_env_fingerprint()
         env_dir = tempfile.mkdtemp(prefix="envdoctor-verify-")
@@ -411,39 +494,72 @@ class VerifyRunner:
                         checkpoints.append(self._run_device(env_dir))
                         checkpoints.append(self._run_minimal_model(env_dir))
                     elif imports_checkpoint.state == CheckpointState.SKIP:
-                        device_skip = self._skip("device", "设备检查（框架版本 / CUDA 可用性）", "无 ML 库可检查")
+                        device_skip = self._skip(
+                            "device",
+                            _title("device"),
+                            L("无 ML 库可检查", "No ML library available to inspect"),
+                        )
                         if self._plan.require_cuda:
                             device_skip.state = CheckpointState.FAIL
-                            device_skip.detail = "项目声明需要 CUDA/GPU，但没有可检查设备状态的 ML 框架"
+                            device_skip.detail = L(
+                                "项目声明需要 CUDA/GPU，但没有可检查设备状态的 ML 框架",
+                                "Project declares a CUDA/GPU requirement, but no ML framework is available "
+                                "to inspect device state",
+                            )
                             device_skip.skip_reason = None
                         checkpoints.append(device_skip)
-                        checkpoints.append(self._skip("minimal-model", "最小模型（前向/反向）", "无 ML 库可测试"))
+                        checkpoints.append(
+                            self._skip(
+                                "minimal-model",
+                                _title("minimal-model"),
+                                L("无 ML 库可测试", "No ML library to test"),
+                            )
+                        )
                     for index, command in enumerate(self._plan.smoke_cmds, start=1):
                         checkpoints.append(self._run_smoke(env_dir, index, command))
         finally:
             if self._plan.keep_env:
                 kept_dir = env_dir
-                self._echo(f"临时环境已保留（--keep-env）：{env_dir}")
+                self._echo(
+                    L(
+                        f"临时环境已保留（--keep-env）：{env_dir}",
+                        f"Temporary environment kept (--keep-env): {env_dir}",
+                    )
+                )
             else:
                 shutil.rmtree(env_dir, ignore_errors=True)
                 cleaned = not Path(env_dir).exists()
                 cleanup_checkpoint = Checkpoint(
                     id="cleanup",
-                    title="临时环境清理",
+                    title=_title("cleanup"),
                     state=CheckpointState.PASS if cleaned else CheckpointState.ERROR,
-                    detail=f"已删除 {env_dir}" if cleaned else f"清理未完全成功，残留目录：{env_dir}（可手动删除）",
+                    detail=L(
+                        f"已删除 {env_dir}" if cleaned else f"清理未完全成功，残留目录：{env_dir}（可手动删除）",
+                        f"Deleted {env_dir}"
+                        if cleaned
+                        else f"Cleanup did not fully succeed; leftover directory: {env_dir} (remove it manually)",
+                    ),
                 )
                 checkpoints.append(cleanup_checkpoint)
                 if not cleaned:
-                    self._echo(f"[yellow]⚠ 临时环境清理未完全成功，残留目录：{env_dir}[/]")
+                    self._echo(
+                        L(
+                            f"[yellow]⚠ 临时环境清理未完全成功，残留目录：{env_dir}[/]",
+                            f"[yellow]⚠ Temporary environment cleanup did not fully succeed; "
+                            f"leftover directory: {env_dir}[/]",
+                        )
+                    )
 
         after = user_env_fingerprint()
         checkpoints.append(
             Checkpoint(
                 id="user-env-unchanged",
-                title="用户环境未被修改",
+                title=_title("user-env-unchanged"),
                 state=CheckpointState.PASS if before == after else CheckpointState.FAIL,
-                detail=f"解释器包集合指纹 {before} → {after}",
+                detail=L(
+                    f"解释器包集合指纹 {before} → {after}",
+                    f"Interpreter package-set fingerprint {before} → {after}",
+                ),
             )
         )
         return VerifyResult(checkpoints=checkpoints, env_dir=kept_dir, requirements_path=str(requirements_path))

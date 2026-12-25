@@ -1011,6 +1011,11 @@
       "title": "Generated At",
       "type": "string"
     },
+    "language": {
+      "default": "zh",
+      "title": "Language",
+      "type": "string"
+    },
     "overall": {
       "$ref": "#/$defs/Overall"
     },

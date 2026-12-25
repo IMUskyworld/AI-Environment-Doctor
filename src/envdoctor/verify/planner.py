@@ -10,6 +10,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from envdoctor.config import EnvDoctorConfig
 from envdoctor.domain.enums import MlRole, RequirementStrength
 from envdoctor.domain.models import Dependency, Interpreter, MachineProfile, ScanResult
+from envdoctor.i18n import L
 
 IMPORT_MODULES: dict[str, str] = {
     "torch": "torch",
@@ -105,12 +106,18 @@ def choose_interpreter(
     requested: str | None,
 ) -> tuple[Interpreter | None, str]:
     candidates = probe.interpreters
-    available = ", ".join(item.version for item in candidates) or "（无）"
+    available = ", ".join(item.version for item in candidates) or L("（无）", "(none)")
     if requested:
         for item in candidates:
             if item.version.startswith(requested):
-                return item, f"--python {requested} 命中 {item.version}（{item.path}）"
-        return None, f"未找到版本为 {requested} 的解释器；已发现：{available}"
+                return item, L(
+                    f"--python {requested} 命中 {item.version}（{item.path}）",
+                    f"--python {requested} matched {item.version} ({item.path})",
+                )
+        return None, L(
+            f"未找到版本为 {requested} 的解释器；已发现：{available}",
+            f"No interpreter with version {requested} found; discovered: {available}",
+        )
     requires = scan.python.requires
     if requires:
         try:
@@ -122,14 +129,25 @@ def choose_interpreter(
             if not matching:
                 return (
                     None,
-                    f"没有满足 requires-python「{requires}」的解释器；已发现：{available}（可用 --python 显式指定）",
+                    L(
+                        f"没有满足 requires-python「{requires}」的解释器；"
+                        f"已发现：{available}（可用 --python 显式指定）",
+                        f'No interpreter satisfies requires-python "{requires}"; discovered: {available}'
+                        " (use --python to pick one explicitly)",
+                    ),
                 )
             best = max(matching, key=lambda item: _version_tuple(item.version))
-            return best, f"自动选择满足「{requires}」的最高版本 {best.version}"
+            return best, L(
+                f"自动选择满足「{requires}」的最高版本 {best.version}",
+                f'Automatically picked the highest version {best.version} satisfying "{requires}"',
+            )
     if not candidates:
-        return None, "未发现任何 Python 解释器"
+        return None, L("未发现任何 Python 解释器", "No Python interpreter found")
     best = max(candidates, key=lambda item: _version_tuple(item.version))
-    return best, f"项目未声明 Python 约束，选择最高可用版本 {best.version}"
+    return best, L(
+        f"项目未声明 Python 约束，选择最高可用版本 {best.version}",
+        f"Project declares no Python constraint; picked the highest available version {best.version}",
+    )
 
 
 def requirement_lines_from_deps(dependencies: list[Dependency]) -> tuple[list[str], list[str]]:
@@ -184,7 +202,7 @@ def build_plan(
 
     requirement_lines, skipped_groups = requirement_lines_from_deps(scan.dependencies)
     kinds = sorted({dependency_file.kind for dependency_file in scan.dependency_files})
-    requirements_source = "、".join(kinds) if kinds else "（无依赖声明）"
+    requirements_source = L("、", ", ").join(kinds) if kinds else L("（无依赖声明）", "(no dependency declarations)")
 
     ml_modules: list[tuple[str, str]] = []
     tooling_excluded: list[str] = []
@@ -199,11 +217,29 @@ def build_plan(
 
     warnings: list[str] = []
     if skipped_groups:
-        warnings.append(f"仅安装默认依赖组；以下依赖组未纳入验证：{', '.join(skipped_groups)}")
+        warnings.append(
+            L(
+                f"仅安装默认依赖组；以下依赖组未纳入验证：{', '.join(skipped_groups)}",
+                "Only the default dependency group is installed; these groups are not verified: "
+                f"{', '.join(skipped_groups)}",
+            )
+        )
     if tooling_excluded:
-        warnings.append(f"工具类依赖不参与 import 冒烟（无稳定导入名）：{', '.join(tooling_excluded)}")
+        warnings.append(
+            L(
+                f"工具类依赖不参与 import 冒烟（无稳定导入名）：{', '.join(tooling_excluded)}",
+                "Tooling dependencies are excluded from import smoke tests (no stable import name): "
+                f"{', '.join(tooling_excluded)}",
+            )
+        )
     if no_stable_import:
-        warnings.append(f"以下依赖不参与 import 冒烟（导入代价高或依赖 GPU 初始化）：{', '.join(no_stable_import)}")
+        warnings.append(
+            L(
+                f"以下依赖不参与 import 冒烟（导入代价高或依赖 GPU 初始化）：{', '.join(no_stable_import)}",
+                f"These dependencies are excluded from import smoke tests (expensive import or requires GPU init): "
+                f"{', '.join(no_stable_import)}",
+            )
+        )
 
     gpu_strength = scan.cuda.gpu_required_strength
     require_cuda = (

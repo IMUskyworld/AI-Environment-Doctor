@@ -20,6 +20,7 @@ from envdoctor.domain.models import (
     ToolInfo,
     Verdict,
 )
+from envdoctor.i18n import EN, get_language, html_lang, normalize_language
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 
@@ -57,9 +58,12 @@ def build_report(
     verify_performed: bool,
     explain: ExplainResult | None,
     durations: Durations,
+    language: str | None = None,
 ) -> Report:
+    report_language = normalize_language(language) or get_language()
     return Report(
         tool=ToolInfo(version=__version__),
+        language=report_language,
         run_id=run_id,
         generated_at=datetime.now().astimezone().isoformat(timespec="seconds"),
         overall=overall,
@@ -83,7 +87,13 @@ def write_json_report(report: Report, path: Path) -> None:
     dump_json(report.model_dump(mode="json"), path)
 
 
-def write_html_report(report: Report, path: Path) -> None:
+def _template_text(zh: str, en: str, language: str) -> str:
+    return en if language == EN else zh
+
+
+def render_html_report(report: Report) -> str:
+    """Render the self-contained HTML report in the report's own language."""
+    language = normalize_language(report.language) or get_language()
     environment = Environment(
         loader=FileSystemLoader(str(TEMPLATE_DIR)),
         autoescape=True,
@@ -91,10 +101,16 @@ def write_html_report(report: Report, path: Path) -> None:
         lstrip_blocks=True,
     )
     template = environment.get_template("report.html.j2")
-    html = template.render(
+    return template.render(
         report=report,
         verdict_state_class=VERDICT_STATE_CLASS,
         checkpoint_state_class=CHECKPOINT_STATE_CLASS,
         overall_class=OVERALL_CLASS,
+        html_lang=html_lang(language),
+        language=language,
+        t=lambda zh, en: _template_text(zh, en, language),
     )
-    path.write_text(html, encoding="utf-8", newline="\n")
+
+
+def write_html_report(report: Report, path: Path) -> None:
+    path.write_text(render_html_report(report), encoding="utf-8", newline="\n")

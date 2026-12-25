@@ -12,7 +12,8 @@
       "source": {
         "name": "ONNX Runtime CUDA Execution Provider（版本 → CUDA/cuDNN 对照表）",
         "url": "https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html"
-      }
+      },
+      "note_en": "ONNX Runtime 1.21-1.26 GPU packages are built with CUDA 12.8"
     },
     {
       "name": "onnxruntime-gpu",
@@ -22,7 +23,8 @@
       "source": {
         "name": "ONNX Runtime CUDA Execution Provider（版本 → CUDA/cuDNN 对照表）",
         "url": "https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html"
-      }
+      },
+      "note_en": "From ONNX Runtime 1.27, the PyPI GPU packages are built with CUDA 13.0 by default (12.x variants must be selected explicitly)"
     }
   ]
 }

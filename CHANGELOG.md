@@ -28,6 +28,12 @@
   驱动矩阵判定、torch cu121 CUDA 最小模型、`CUDA_VISIBLE_DEVICES=-1` 不得误报 `runs` 以及 smoke cwd/引号。
 - **安装超时与清理可观测性**：未显式指定 `--timeout` 时 CUDA/PyTorch 项目安装超时自动放宽到 1800s（其余保持 600s）；
   新增 `cleanup` 检查点记录临时环境删除结果，残留时给出可见提示。
+- **中英双语界面（默认中文）**：全部用户可见界面支持中文 / English 切换——CLI 输出与帮助、控制台表格、
+  `report.json` / `report.html`（`<html lang>` 随语言切换）、知识库规则与 Web 控制台（顶栏语言下拉，
+  `localStorage` 记忆并支持 `?lang=`）。切换入口：`--lang zh|en`（全局或子命令）、`ENVDOCTOR_LANG=zh|en`、
+  `envdoctor.toml` 顶层 `language`、Web 请求 `lang` 查询参数 / `X-Envdoctor-Lang` 请求头。Web 请求与后台任务
+  用 ContextVar 隔离语言，查看历史报告时按请求语言重算判定与模板文案。`Report` 新增 `language` 字段并同步
+  `docs/schemas/report.schema.json`；新增 `tests/unit/test_i18n.py`。
 - `SECURITY.md` 支持版本更新至 `0.2.x`。
 - 文档国际化：默认 `README.md` 改为完整英文版，新增中文完整版 `README.zh-CN.md`，两版顶部互链；仓库链接同步为 `IMUskyworld/AI-Environment-Doctor`。
 

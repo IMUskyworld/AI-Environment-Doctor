@@ -16,6 +16,7 @@ import httpx
 
 from envdoctor.config import EnvDoctorConfig, llm_api_key, llm_ready
 from envdoctor.domain.models import ExplainResult, Report
+from envdoctor.i18n import L
 
 LLM_TIMEOUT_S = 60.0
 
@@ -23,6 +24,14 @@ SYSTEM_PROMPT = (
     "你是 envdoctor 的环境诊断解释助手。用户会给你一份环境诊断证据链（判定、实测检查点、机器画像）。"
     "请用中文回答三点：1) 一句话总体结论；2) 最可能的原因（只引用给定证据）；3) 修复优先级（先做什么）。"
     "不要发明证据之外的事实；证据不足就直接说证据不足。控制在 300 字以内。"
+)
+
+SYSTEM_PROMPT_EN = (
+    "You are the explanation assistant for envdoctor's environment diagnosis. The user gives you an evidence chain "
+    "(verdicts, verification checkpoints, machine profile). Answer in English with three points: "
+    "1) a one-sentence overall conclusion; 2) the most likely cause (citing only the given evidence); "
+    "3) fix priority (what to do first). Do not invent facts beyond the evidence; if evidence is insufficient, "
+    "say so directly. Keep it under 180 words."
 )
 
 
@@ -47,38 +56,77 @@ def redact(text: str, *, home: str | None = None, user: str | None = None, host:
 
 def build_digest(report: Report) -> str:
     lines: list[str] = []
-    lines.append(f"总体结论：{report.overall.value}（{report.overall_reason}）")
-    lines.append(f"目标：{report.target.kind.value} {report.target.original}")
+    lines.append(
+        L(
+            f"总体结论：{report.overall.value}（{report.overall_reason}）",
+            f"Overall: {report.overall.value} ({report.overall_reason})",
+        )
+    )
+    lines.append(
+        L(
+            f"目标：{report.target.kind.value} {report.target.original}",
+            f"Target: {report.target.kind.value} {report.target.original}",
+        )
+    )
     lines.append("")
-    lines.append("判定：")
+    lines.append(L("判定：", "Verdicts:"))
     for verdict in report.verdicts:
-        lines.append(f"- [{verdict.state.value}] {verdict.title}：{verdict.summary}")
+        lines.append(
+            L(
+                f"- [{verdict.state.value}] {verdict.title}：{verdict.summary}",
+                f"- [{verdict.state.value}] {verdict.title}: {verdict.summary}",
+            )
+        )
     if report.checkpoints:
         lines.append("")
-        lines.append("实测检查点：")
+        lines.append(L("实测检查点：", "Verification checkpoints:"))
         for checkpoint in report.checkpoints:
             note = checkpoint.skip_reason or checkpoint.detail or ""
-            lines.append(f"- [{checkpoint.state.value}] {checkpoint.title}：{note}")
+            lines.append(
+                L(
+                    f"- [{checkpoint.state.value}] {checkpoint.title}：{note}",
+                    f"- [{checkpoint.state.value}] {checkpoint.title}: {note}",
+                )
+            )
     probe = report.probe
     lines.append("")
-    lines.append("机器：")
+    lines.append(L("机器：", "Machine:"))
     lines.append(
-        f"- OS {probe.os.name} {probe.os.release}；Python {probe.python.version}；uv {probe.tooling.uv or '无'}"
+        L(
+            f"- OS {probe.os.name} {probe.os.release}；Python {probe.python.version}；uv {probe.tooling.uv or '无'}",
+            f"- OS {probe.os.name} {probe.os.release}; Python {probe.python.version}; uv {probe.tooling.uv or 'none'}",
+        )
     )
     if probe.gpu.present:
-        names = ", ".join(device.name for device in probe.gpu.devices) or "未知"
+        names = ", ".join(device.name for device in probe.gpu.devices) or L("未知", "unknown")
         lines.append(
-            f"- GPU {names}；驱动 {probe.gpu.driver_version or '未知'}；CUDA ≤ {probe.gpu.driver_max_cuda or '未知'}"
+            L(
+                f"- GPU {names}；驱动 {probe.gpu.driver_version or '未知'}；"
+                f"CUDA ≤ {probe.gpu.driver_max_cuda or '未知'}",
+                f"- GPU {names}; driver {probe.gpu.driver_version or 'unknown'}; "
+                f"CUDA ≤ {probe.gpu.driver_max_cuda or 'unknown'}",
+            )
         )
     else:
-        lines.append(f"- GPU 未检测到（{probe.gpu.reason or '原因未知'}）")
+        lines.append(
+            L(
+                f"- GPU 未检测到（{probe.gpu.reason or '原因未知'}）",
+                f"- GPU not detected ({probe.gpu.reason or 'reason unknown'})",
+            )
+        )
     lines.append("")
-    lines.append("项目：")
+    lines.append(L("项目：", "Project:"))
     lines.append(
-        f"- Python 要求 {report.scan.python.requires or '未声明'}；"
-        f"ML 栈 {', '.join(item.name for item in report.scan.ml_stack) or '无'}；"
-        f"CUDA 诉求 {report.scan.cuda.requested_runtime or '未声明'}；"
-        f"GPU 需求强度 {report.scan.cuda.gpu_required_strength.value}"
+        L(
+            f"- Python 要求 {report.scan.python.requires or '未声明'}；"
+            f"ML 栈 {', '.join(item.name for item in report.scan.ml_stack) or '无'}；"
+            f"CUDA 诉求 {report.scan.cuda.requested_runtime or '未声明'}；"
+            f"GPU 需求强度 {report.scan.cuda.gpu_required_strength.value}",
+            f"- Python requirement {report.scan.python.requires or 'not declared'}; "
+            f"ML stack {', '.join(item.name for item in report.scan.ml_stack) or 'none'}; "
+            f"CUDA request {report.scan.cuda.requested_runtime or 'not declared'}; "
+            f"GPU requirement strength {report.scan.cuda.gpu_required_strength.value}",
+        )
     )
     return redact("\n".join(lines))
 
@@ -96,14 +144,14 @@ def explain_report(
         return ExplainResult(model=config.llm.model, error=reason)
     key = api_key or llm_api_key()
     if not key:  # pragma: no cover - llm_ready already guards this
-        return ExplainResult(model=config.llm.model, error="缺少 API key")
+        return ExplainResult(model=config.llm.model, error=L("缺少 API key", "Missing API key"))
     assert config.llm.base_url is not None
     assert config.llm.model is not None
     url = f"{config.llm.base_url.rstrip('/')}/chat/completions"
     payload = {
         "model": config.llm.model,
         "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": L(SYSTEM_PROMPT, SYSTEM_PROMPT_EN)},
             {"role": "user", "content": build_digest(report)},
         ],
         "temperature": 0.2,
@@ -115,13 +163,31 @@ def explain_report(
             response.raise_for_status()
             data = response.json()
     except httpx.HTTPError as exc:
-        return ExplainResult(model=config.llm.model, error=f"LLM 请求失败：{type(exc).__name__}: {exc}")
+        return ExplainResult(
+            model=config.llm.model,
+            error=L(
+                f"LLM 请求失败：{type(exc).__name__}: {exc}",
+                f"LLM request failed: {type(exc).__name__}: {exc}",
+            ),
+        )
     except ValueError as exc:
-        return ExplainResult(model=config.llm.model, error=f"LLM 响应不是合法 JSON：{exc}")
+        return ExplainResult(
+            model=config.llm.model,
+            error=L(f"LLM 响应不是合法 JSON：{exc}", f"LLM response is not valid JSON: {exc}"),
+        )
     try:
         text = data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError):
-        return ExplainResult(model=config.llm.model, error="LLM 响应结构不符合 OpenAI 兼容格式")
+        return ExplainResult(
+            model=config.llm.model,
+            error=L(
+                "LLM 响应结构不符合 OpenAI 兼容格式",
+                "LLM response does not match the OpenAI-compatible structure",
+            ),
+        )
     if not isinstance(text, str) or not text.strip():
-        return ExplainResult(model=config.llm.model, error="LLM 返回空内容")
+        return ExplainResult(
+            model=config.llm.model,
+            error=L("LLM 返回空内容", "LLM returned empty content"),
+        )
     return ExplainResult(model=config.llm.model, text=text.strip())

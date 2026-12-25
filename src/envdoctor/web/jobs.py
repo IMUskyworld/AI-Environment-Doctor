@@ -14,6 +14,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from envdoctor.i18n import L, language
+
 MAX_JOBS = 100
 
 
@@ -29,6 +31,7 @@ class Job:
     run_id: str | None = None
     consent: bool = False
     refresh: bool = False
+    lang: str = "zh"
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     logs: list[str] = field(default_factory=list)
@@ -99,14 +102,17 @@ class JobManager:
 
     @staticmethod
     def _run(job: Job, worker: Callable[[Job], dict[str, Any]]) -> None:
-        job.state = "running"
-        job.updated_at = time.time()
-        try:
-            job.result = worker(job)
-            job.state = "done"
-            job.phase = "完成"
-        except Exception as exc:
-            job.state = "failed"
-            job.error = f"{type(exc).__name__}: {exc}"
-        finally:
+        # Background threads do not inherit the submitting request's ContextVar:
+        # re-activate the job's language explicitly for logs / phases / reports.
+        with language(job.lang):
+            job.state = "running"
             job.updated_at = time.time()
+            try:
+                job.result = worker(job)
+                job.state = "done"
+                job.phase = L("完成", "Done")
+            except Exception as exc:
+                job.state = "failed"
+                job.error = f"{type(exc).__name__}: {exc}"
+            finally:
+                job.updated_at = time.time()

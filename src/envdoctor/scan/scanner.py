@@ -26,6 +26,7 @@ from envdoctor.errors import (
     GitError,
     TargetError,
 )
+from envdoctor.i18n import L
 from envdoctor.paths import WorkLayout
 from envdoctor.scan import parsers
 from envdoctor.subproc import run_command
@@ -183,13 +184,19 @@ def resolve_target(
             return _clone_target(candidate, work, refresh=refresh, timeout_s=clone_timeout_s)
         except GitError as exc:
             raise TargetError(
-                f"目标既不是本地目录也无法作为 git 仓库克隆：{target}（{exc.message}）",
+                L(
+                    f"目标既不是本地目录也无法作为 git 仓库克隆：{target}（{exc.message}）",
+                    f"Target is neither a local directory nor cloneable as a git repo: {target} ({exc.message})",
+                ),
                 code=TargetError.code,
                 recoverable=False,
                 details={"target": target, "git_error": exc.code},
             ) from None
     raise TargetError(
-        f"目标不存在或不是目录：{target}（本地路径或 git URL）",
+        L(
+            f"目标不存在或不是目录：{target}（本地路径或 git URL）",
+            f"Target does not exist or is not a directory: {target} (local path or git URL)",
+        ),
         code=TargetError.code,
         recoverable=False,
         details={"target": target},
@@ -203,7 +210,13 @@ def _git_available() -> bool:
 
 def _clone_target(url: str, work: WorkLayout, *, refresh: bool, timeout_s: float) -> Target:
     if not _git_available():
-        raise GitError("未找到 git，无法克隆 URL 目标；请安装 git 或改用本地路径", code=GIT_UNAVAILABLE)
+        raise GitError(
+            L(
+                "未找到 git，无法克隆 URL 目标；请安装 git 或改用本地路径",
+                "git not found; cannot clone a URL target. Install git or use a local path",
+            ),
+            code=GIT_UNAVAILABLE,
+        )
     digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
     dest = work.cache_repos_dir / digest
     cloned = False
@@ -216,10 +229,14 @@ def _clone_target(url: str, work: WorkLayout, *, refresh: bool, timeout_s: float
             env_extra={"GIT_TERMINAL_PROMPT": "0"},
         )
         if result.timed_out:
-            raise GitError(f"git clone 超时（{timeout_s:.0f}s）：{url}", code=GIT_CLONE_TIMEOUT, details={"url": url})
+            raise GitError(
+                L(f"git clone 超时（{timeout_s:.0f}s）：{url}", f"git clone timed out ({timeout_s:.0f}s): {url}"),
+                code=GIT_CLONE_TIMEOUT,
+                details={"url": url},
+            )
         if not result.ok:
             raise GitError(
-                f"git clone 失败：{url}",
+                L(f"git clone 失败：{url}", f"git clone failed: {url}"),
                 code=GIT_CLONE_FAILED,
                 details={"url": url, "stderr_tail": result.tail(20)},
             )
@@ -291,7 +308,13 @@ def scan_root(root: Path, *, target: Target) -> ScanResult:
                 python_candidates.append((rank, spec, source))
         except (OSError, tomllib.TOMLDecodeError) as exc:
             warnings.append(
-                Note(code="PYPROJECT_PARSE_FAILED", message=f"pyproject.toml 解析失败：{type(exc).__name__}: {exc}")
+                Note(
+                    code="PYPROJECT_PARSE_FAILED",
+                    message=L(
+                        f"pyproject.toml 解析失败：{type(exc).__name__}: {exc}",
+                        f"failed to parse pyproject.toml: {type(exc).__name__}: {exc}",
+                    ),
+                )
             )
 
     setup_cfg_path = root / "setup.cfg"
@@ -304,12 +327,22 @@ def scan_root(root: Path, *, target: Target) -> ScanResult:
                 python_candidates.append((2, *parsed_cfg.python_requires))
         except (OSError, ValueError) as exc:
             warnings.append(
-                Note(code="SETUP_CFG_PARSE_FAILED", message=f"setup.cfg 解析失败：{type(exc).__name__}: {exc}")
+                Note(
+                    code="SETUP_CFG_PARSE_FAILED",
+                    message=L(
+                        f"setup.cfg 解析失败：{type(exc).__name__}: {exc}",
+                        f"failed to parse setup.cfg: {type(exc).__name__}: {exc}",
+                    ),
+                )
             )
 
     setup_py_path = root / "setup.py"
     if setup_py_path.is_file():
-        dep_files.append(DependencyFile(kind="setup_py", path="setup.py", note="仅静态提取，不执行"))
+        dep_files.append(
+            DependencyFile(
+                kind="setup_py", path="setup.py", note=L("仅静态提取，不执行", "static extraction only, never executed")
+            )
+        )
         try:
             parsed_setup = parsers.parse_setup_py(setup_py_path)
             dependencies.extend(parsed_setup.dependencies)
@@ -317,12 +350,23 @@ def scan_root(root: Path, *, target: Target) -> ScanResult:
             if parsed_setup.python_requires:
                 python_candidates.append((3, *parsed_setup.python_requires))
         except OSError as exc:
-            warnings.append(Note(code="SETUP_PY_UNREADABLE", message=f"setup.py 读取失败：{exc}"))
+            warnings.append(
+                Note(
+                    code="SETUP_PY_UNREADABLE",
+                    message=L(f"setup.py 读取失败：{exc}", f"failed to read setup.py: {exc}"),
+                )
+            )
 
     for env_name in ("environment.yml", "environment.yaml"):
         env_path = root / env_name
         if env_path.is_file():
-            dep_files.append(DependencyFile(kind="environment_yml", path=env_name, note="仅解析，验证走 pip/uv"))
+            dep_files.append(
+                DependencyFile(
+                    kind="environment_yml",
+                    path=env_name,
+                    note=L("仅解析，验证走 pip/uv", "parsed only; verification uses pip/uv"),
+                )
+            )
             try:
                 parsed_env = parsers.parse_environment_yml(env_path)
                 dependencies.extend(parsed_env.dependencies)
@@ -332,7 +376,13 @@ def scan_root(root: Path, *, target: Target) -> ScanResult:
                     python_candidates.append((4, *parsed_env.python_requires))
             except Exception as exc:  # yaml errors have no single base class here
                 warnings.append(
-                    Note(code="YAML_PARSE_FAILED", message=f"{env_name} 解析失败：{type(exc).__name__}: {exc}")
+                    Note(
+                        code="YAML_PARSE_FAILED",
+                        message=L(
+                            f"{env_name} 解析失败：{type(exc).__name__}: {exc}",
+                            f"failed to parse {env_name}: {type(exc).__name__}: {exc}",
+                        ),
+                    )
                 )
             break
 
@@ -346,7 +396,15 @@ def scan_root(root: Path, *, target: Target) -> ScanResult:
             if parsed_pipfile.python_requires:
                 python_candidates.append((5, *parsed_pipfile.python_requires))
         except (OSError, tomllib.TOMLDecodeError) as exc:
-            warnings.append(Note(code="PIPFILE_PARSE_FAILED", message=f"Pipfile 解析失败：{type(exc).__name__}: {exc}"))
+            warnings.append(
+                Note(
+                    code="PIPFILE_PARSE_FAILED",
+                    message=L(
+                        f"Pipfile 解析失败：{type(exc).__name__}: {exc}",
+                        f"failed to parse Pipfile: {type(exc).__name__}: {exc}",
+                    ),
+                )
+            )
 
     python_version_path = root / ".python-version"
     if python_version_path.is_file():
@@ -356,7 +414,15 @@ def scan_root(root: Path, *, target: Target) -> ScanResult:
             if found:
                 python_candidates.append((6, *found))
         except OSError as exc:
-            warnings.append(Note(code="PYTHON_VERSION_UNREADABLE", message=f".python-version 读取失败：{exc}"))
+            warnings.append(
+                Note(
+                    code="PYTHON_VERSION_UNREADABLE",
+                    message=L(
+                        f".python-version 读取失败：{exc}",
+                        f"failed to read .python-version: {exc}",
+                    ),
+                )
+            )
 
     if (root / "uv.lock").is_file() or (root / ".python-version").is_file():
         package_managers.add("uv")
@@ -388,7 +454,13 @@ def _select_python_requirement(candidates: list[tuple[int, str, str]], warnings:
             SpecifierSet(spec)
         except InvalidSpecifier:
             warnings.append(
-                Note(code="PYTHON_REQUIRES_INVALID", message=f"{source}: 无法解析的 Python 约束「{spec}」，已忽略")
+                Note(
+                    code="PYTHON_REQUIRES_INVALID",
+                    message=L(
+                        f"{source}: 无法解析的 Python 约束「{spec}」，已忽略",
+                        f'{source}: unparseable Python constraint "{spec}", ignored',
+                    ),
+                )
             )
             continue
         return PythonRequirement(requires=spec, source=source)
@@ -465,7 +537,15 @@ def _infer_cuda(
             token = f"cu{match.group(1)}"
             runtime = cuda_runtime_from_token(token)
             if runtime:
-                nvidia_entries.append((f"{dep.source}: {dep.name}（CUDA {runtime}，minor 未知）", runtime))
+                nvidia_entries.append(
+                    (
+                        L(
+                            f"{dep.source}: {dep.name}（CUDA {runtime}，minor 未知）",
+                            f"{dep.source}: {dep.name} (CUDA {runtime}, minor unknown)",
+                        ),
+                        runtime,
+                    )
+                )
 
     all_entries = local_entries + index_entries + conda_entries + nvidia_entries
     evidence = list(dict.fromkeys(text for text, _ in all_entries))

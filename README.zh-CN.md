@@ -62,6 +62,8 @@ envdoctor web                         # Web 控制台（浏览器界面，见下
 envdoctor version                     # 版本信息
 ```
 
+**界面语言**：默认为中文（`zh`）。可用 `--lang en`（全局或子命令）、`ENVDOCTOR_LANG=en`、`envdoctor.toml` 顶层 `language = "en"`，或 Web 控制台顶栏的 中文/English 下拉切换（也支持 `?lang=en`）；CLI 输出、报告（含 `<html lang>`）与 Web API 返回都会跟随所选语言。
+
 常用参数：`--python 3.12` 指定验证解释器、`--index-url` 换安装源、`--extra-index-url` 追加安装源、`--smoke-cmd "pytest -q"` 追加冒烟命令（在**目标项目根目录**下用临时环境执行）、`--timeout` 安装超时（未指定时默认 600s，CUDA/PyTorch 项目自动放宽到 1800s）、`--keep-env` 保留临时环境、`--json/--html` 另存报告、`--config <path>` 指定配置文件、`--explain` 附加 AI 解释（可选，默认关）。
 
 ### GPU/CUDA 判定红线

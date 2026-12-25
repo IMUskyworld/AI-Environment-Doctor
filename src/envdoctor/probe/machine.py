@@ -15,6 +15,7 @@ import tempfile
 from datetime import datetime
 
 from envdoctor.domain.models import CurrentPython, Interpreter, MachineProfile, Note, OsInfo, Tooling
+from envdoctor.i18n import L
 from envdoctor.probe.nvidia import probe_gpu
 from envdoctor.subproc import run_command
 
@@ -126,13 +127,25 @@ def probe_machine(*, runner=run_command, gpu_probe=probe_gpu) -> MachineProfile:
 
         memory_bytes = int(psutil.virtual_memory().total)
     except Exception as exc:
-        warnings.append(Note(code="PSUTIL_UNAVAILABLE", message=f"psutil 不可用：{type(exc).__name__}: {exc}"))
+        warnings.append(
+            Note(
+                code="PSUTIL_UNAVAILABLE",
+                message=L(
+                    f"psutil 不可用：{type(exc).__name__}: {exc}", f"psutil unavailable: {type(exc).__name__}: {exc}"
+                ),
+            )
+        )
 
     temp_disk_free_bytes: int | None = None
     try:
         temp_disk_free_bytes = int(shutil.disk_usage(tempfile.gettempdir()).free)
     except OSError as exc:
-        warnings.append(Note(code="TEMP_DISK_UNKNOWN", message=f"无法读取临时盘空间：{exc}"))
+        warnings.append(
+            Note(
+                code="TEMP_DISK_UNKNOWN",
+                message=L(f"无法读取临时盘空间：{exc}", f"Cannot read free space of the temp drive: {exc}"),
+            )
+        )
 
     gpu, _attempts = gpu_probe()
 

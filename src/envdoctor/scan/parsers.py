@@ -16,6 +16,7 @@ import yaml
 from packaging.requirements import InvalidRequirement, Requirement
 
 from envdoctor.domain.models import Dependency, Note
+from envdoctor.i18n import L
 
 MAX_REQUIREMENT_DEPTH = 5
 
@@ -67,24 +68,51 @@ def parse_requirements_text(text: str, *, source: str) -> RequirementsParse:
             result.find_links.append(match.group(1))
             continue
         if match := _REQUIREMENT_RE.match(line):
-            result.notes.append(Note(code="REQUIREMENTS_INCLUDE", message=f"{source}: 递归包含 {match.group(1)}"))
+            result.notes.append(
+                Note(
+                    code="REQUIREMENTS_INCLUDE",
+                    message=L(
+                        f"{source}: 递归包含 {match.group(1)}",
+                        f"{source}: recursively includes {match.group(1)}",
+                    ),
+                )
+            )
             continue  # recursion is handled by parse_requirements_file
         if match := _EDITABLE_RE.match(line):
             result.notes.append(
                 Note(
                     code="EDITABLE_SKIPPED",
-                    message=f"{source}: editable 安装被跳过（{match.group(1)}），验证环境不安装它",
+                    message=L(
+                        f"{source}: editable 安装被跳过（{match.group(1)}），验证环境不安装它",
+                        f"{source}: editable install skipped ({match.group(1)}); not installed in the verification env",
+                    ),
                 )
             )
             continue
         if match := _CONSTRAINT_RE.match(line):
-            result.notes.append(Note(code="CONSTRAINT_NOTE", message=f"{source}: 约束文件 {match.group(1)} 不参与安装"))
+            result.notes.append(
+                Note(
+                    code="CONSTRAINT_NOTE",
+                    message=L(
+                        f"{source}: 约束文件 {match.group(1)} 不参与安装",
+                        f"{source}: constraint file {match.group(1)} is not installed",
+                    ),
+                )
+            )
             continue
         if _OTHER_OPTION_RE.match(line) or line.startswith("-"):
             continue
         dep = dependency_from_line(line, source=source)
         if dep is None:
-            result.notes.append(Note(code="REQUIREMENT_UNPARSEABLE", message=f"{source}: 无法解析依赖行: {line[:120]}"))
+            result.notes.append(
+                Note(
+                    code="REQUIREMENT_UNPARSEABLE",
+                    message=L(
+                        f"{source}: 无法解析依赖行: {line[:120]}",
+                        f"{source}: unparseable requirement line: {line[:120]}",
+                    ),
+                )
+            )
             continue
         result.dependencies.append(dep)
     return result
@@ -107,17 +135,36 @@ def parse_requirements_file(path: Path, *, depth: int = 0, seen: set[str] | None
     key = str(path.resolve()).lower()
     if depth > MAX_REQUIREMENT_DEPTH:
         result.notes.append(
-            Note(code="REQUIREMENTS_DEPTH_LIMIT", message=f"递归深度超过 {MAX_REQUIREMENT_DEPTH}：{path.name}")
+            Note(
+                code="REQUIREMENTS_DEPTH_LIMIT",
+                message=L(
+                    f"递归深度超过 {MAX_REQUIREMENT_DEPTH}：{path.name}",
+                    f"include depth exceeds {MAX_REQUIREMENT_DEPTH}: {path.name}",
+                ),
+            )
         )
         return result
     if key in seen:
-        result.notes.append(Note(code="REQUIREMENTS_CYCLE", message=f"检测到循环包含，已跳过：{path.name}"))
+        result.notes.append(
+            Note(
+                code="REQUIREMENTS_CYCLE",
+                message=L(
+                    f"检测到循环包含，已跳过：{path.name}",
+                    f"include cycle detected, skipped: {path.name}",
+                ),
+            )
+        )
         return result
     seen.add(key)
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
-        result.notes.append(Note(code="REQUIREMENTS_UNREADABLE", message=f"无法读取 {path}: {exc}"))
+        result.notes.append(
+            Note(
+                code="REQUIREMENTS_UNREADABLE",
+                message=L(f"无法读取 {path}: {exc}", f"cannot read {path}: {exc}"),
+            )
+        )
         return result
     own = parse_requirements_text(text, source=path.name)
     result.files = [path.name]
@@ -129,7 +176,13 @@ def parse_requirements_file(path: Path, *, depth: int = 0, seen: set[str] | None
         child = (path.parent / ref).resolve()
         if not child.is_file():
             result.notes.append(
-                Note(code="REQUIREMENTS_INCLUDE_MISSING", message=f"{path.name}: 引用的文件不存在: {ref}")
+                Note(
+                    code="REQUIREMENTS_INCLUDE_MISSING",
+                    message=L(
+                        f"{path.name}: 引用的文件不存在: {ref}",
+                        f"{path.name}: referenced file does not exist: {ref}",
+                    ),
+                )
             )
             continue
         sub = parse_requirements_file(child, depth=depth + 1, seen=seen)
@@ -264,7 +317,11 @@ def parse_pyproject(path: Path) -> PyProjectParse:
         result.notes.append(
             Note(
                 code="BUILD_REQUIRES",
-                message=f"{source}: 构建依赖 {', '.join(str(x) for x in build_requires)} 不参与运行时安装",
+                message=L(
+                    f"{source}: 构建依赖 {', '.join(str(x) for x in build_requires)} 不参与运行时安装",
+                    f"{source}: build requirements {', '.join(str(x) for x in build_requires)} "
+                    "are not installed at runtime",
+                ),
             )
         )
     return result
@@ -313,7 +370,14 @@ def parse_setup_py(path: Path) -> PyProjectParse:
         result.python_requires = (match.group(1), f"{source}:python_requires")
     if not result.dependencies and not result.python_requires:
         result.notes.append(
-            Note(code="SETUP_PY_UNPARSED", message=f"{source}: 未能静态提取依赖（未执行 setup.py），结果可能不完整")
+            Note(
+                code="SETUP_PY_UNPARSED",
+                message=L(
+                    f"{source}: 未能静态提取依赖（未执行 setup.py），结果可能不完整",
+                    f"{source}: could not statically extract dependencies (setup.py not executed); "
+                    "result may be incomplete",
+                ),
+            )
         )
     return result
 
@@ -349,7 +413,15 @@ def parse_environment_yml(path: Path) -> EnvironmentParse:
     source = path.name
     result = EnvironmentParse()
     if not isinstance(data, dict):
-        result.notes.append(Note(code="CONDA_ENV_SHAPE", message=f"{source}: 顶层结构不是 mapping，已跳过"))
+        result.notes.append(
+            Note(
+                code="CONDA_ENV_SHAPE",
+                message=L(
+                    f"{source}: 顶层结构不是 mapping，已跳过",
+                    f"{source}: top-level structure is not a mapping, skipped",
+                ),
+            )
+        )
         return result
     for item in data.get("dependencies") or []:
         if isinstance(item, str):

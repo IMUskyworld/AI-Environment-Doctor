@@ -14,6 +14,7 @@ from pathlib import Path
 
 from envdoctor.domain.enums import GpuSource
 from envdoctor.domain.models import GpuDevice, GpuInfo
+from envdoctor.i18n import L
 from envdoctor.subproc import CommandResult, run_command
 
 _DRIVER_RE = re.compile(r"(?:Driver Version|KMD Version):\s*([0-9][0-9.]*)")
@@ -104,11 +105,13 @@ def probe_with_nvml() -> tuple[GpuInfo | None, str]:
     try:
         import pynvml
     except ImportError:
-        return None, "pynvml 未安装"
+        return None, L("pynvml 未安装", "pynvml is not installed")
     try:
         pynvml.nvmlInit()
     except Exception as exc:
-        return None, f"NVML 初始化失败：{type(exc).__name__}: {exc}"
+        return None, L(
+            f"NVML 初始化失败：{type(exc).__name__}: {exc}", f"NVML init failed: {type(exc).__name__}: {exc}"
+        )
     try:
         driver = _decode_nvml_str(pynvml.nvmlSystemGetDriverVersion())
         driver_max_cuda = None
@@ -130,7 +133,7 @@ def probe_with_nvml() -> tuple[GpuInfo | None, str]:
                 compute = None
             devices.append(GpuDevice(index=index, name=name, vram_bytes=int(memory.total), compute_capability=compute))
         if not devices:
-            return None, "NVML 未报告任何 GPU"
+            return None, L("NVML 未报告任何 GPU", "NVML reported no GPU")
         return (
             GpuInfo(
                 present=True,
@@ -142,7 +145,7 @@ def probe_with_nvml() -> tuple[GpuInfo | None, str]:
             "",
         )
     except Exception as exc:
-        return None, f"NVML 查询失败：{type(exc).__name__}: {exc}"
+        return None, L(f"NVML 查询失败：{type(exc).__name__}: {exc}", f"NVML query failed: {type(exc).__name__}: {exc}")
     finally:
         try:
             pynvml.nvmlShutdown()
@@ -163,7 +166,9 @@ def probe_gpu(
 
     smi = smi_path if smi_path is not None else find()
     if smi is None:
-        attempts.append("nvidia-smi 未找到（PATH 与 System32 均无）")
+        attempts.append(
+            L("nvidia-smi 未找到（PATH 与 System32 均无）", "nvidia-smi not found (neither in PATH nor System32)")
+        )
     else:
         query = runner(
             [smi, f"--query-gpu={','.join(_QUERY_FIELDS)}", "--format=csv,noheader,nounits"],
@@ -173,13 +178,15 @@ def probe_gpu(
         info = assess_smi_outputs(query, header)
         if info is not None:
             return info, attempts
-        failure = query.tail(5) if not query.ok else "nvidia-smi 输出中没有任何 GPU"
-        attempts.append(f"nvidia-smi 不可用：{failure}")
+        failure = (
+            query.tail(5) if not query.ok else L("nvidia-smi 输出中没有任何 GPU", "nvidia-smi output lists no GPU")
+        )
+        attempts.append(L(f"nvidia-smi 不可用：{failure}", f"nvidia-smi unavailable: {failure}"))
 
     info, reason = nvml_probe()
     if info is not None:
         return info, attempts
-    attempts.append(f"NVML 不可用：{reason}")
+    attempts.append(L(f"NVML 不可用：{reason}", f"NVML unavailable: {reason}"))
 
     return (
         GpuInfo(present=False, source=GpuSource.NONE, reason="；".join(attempts)),

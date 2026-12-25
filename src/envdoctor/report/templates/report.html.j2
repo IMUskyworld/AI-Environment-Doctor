@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="{{ html_lang }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>envdoctor 报告 · {{ report.target.original }}</title>
+<title>{{ t("envdoctor 报告", "envdoctor report") }} · {{ report.target.original }}</title>
 <style>
   :root {
     --bg: #0f1115; --card: #171a21; --border: #2a2f3a; --text: #e6e8ee;
@@ -45,20 +45,20 @@
 </head>
 <body>
 <main>
-  <h1>envdoctor 报告</h1>
+  <h1>{{ t("envdoctor 报告", "envdoctor report") }}</h1>
   <div class="meta">
-    工具 {{ report.tool.name }} v{{ report.tool.version }} · run {{ report.run_id }} · 生成于 {{ report.generated_at }}
+    {{ t("工具", "Tool") }} {{ report.tool.name }} v{{ report.tool.version }} · run {{ report.run_id }} · {{ t("生成于", "generated at") }} {{ report.generated_at }}
   </div>
-  <div class="meta">目标：{{ report.target.kind.value }} · {{ report.target.original }}{% if report.target.commit %} · commit {{ report.target.commit[:12] }}{% endif %}</div>
+  <div class="meta">{{ t("目标：", "Target:") }} {{ report.target.kind.value }} · {{ report.target.original }}{% if report.target.commit %} · commit {{ report.target.commit[:12] }}{% endif %}</div>
 
   <div class="banner {{ overall_class[report.overall] }}">
     <div class="overall {{ overall_class[report.overall] }}">{{ report.overall.value|upper }}</div>
     <div class="reason">{{ report.overall_reason }}</div>
   </div>
 
-  <h2>判定明细</h2>
+  <h2>{{ t("判定明细", "Verdicts") }}</h2>
   <table>
-    <tr><th style="width:90px">状态</th><th style="width:110px">方面</th><th>结论</th></tr>
+    <tr><th style="width:90px">{{ t("状态", "State") }}</th><th style="width:110px">{{ t("方面", "Aspect") }}</th><th>{{ t("结论", "Verdict") }}</th></tr>
     {% for verdict in report.verdicts %}
     <tr>
       <td><span class="pill {{ verdict_state_class[verdict.state.value] }}">{{ verdict.state.value }}</span></td>
@@ -67,11 +67,11 @@
         <strong>{{ verdict.title }}</strong>
         <div class="dim">{{ verdict.summary }}</div>
         {% if verdict.fix %}
-        <div class="dim">修复：{{ verdict.fix.text }}{% if verdict.fix.command %} · <code>{{ verdict.fix.command }}</code>{% endif %}</div>
+        <div class="dim">{{ t("修复：", "Fix:") }} {{ verdict.fix.text }}{% if verdict.fix.command %} · <code>{{ verdict.fix.command }}</code>{% endif %}</div>
         {% endif %}
         {% if verdict.evidence %}
         <details>
-          <summary>证据（{{ verdict.evidence|length }}）</summary>
+          <summary>{{ t("证据（", "Evidence (") }}{{ verdict.evidence|length }}{{ t("）", ")") }}</summary>
           <ul>
             {% for item in verdict.evidence %}
             <li class="dim">{{ item.detail }}{% if item.source %} <span class="dim">— {{ item.source }}</span>{% endif %}</li>
@@ -85,9 +85,9 @@
   </table>
 
   {% if report.checkpoints %}
-  <h2>真实验证检查点</h2>
+  <h2>{{ t("真实验证检查点", "Verification checkpoints") }}</h2>
   <table>
-    <tr><th style="width:90px">状态</th><th>步骤</th><th style="width:80px">耗时</th><th>说明</th></tr>
+    <tr><th style="width:90px">{{ t("状态", "State") }}</th><th>{{ t("步骤", "Step") }}</th><th style="width:80px">{{ t("耗时", "Time") }}</th><th>{{ t("说明", "Notes") }}</th></tr>
     {% for checkpoint in report.checkpoints %}
     <tr>
       <td><span class="pill {{ checkpoint_state_class[checkpoint.state.value] }}">{{ checkpoint.state.value }}</span></td>
@@ -100,45 +100,45 @@
   {% endif %}
 
   {% if report.explain %}
-  <h2>AI 解释{% if report.explain.model %}（{{ report.explain.model }}）{% endif %}</h2>
+  <h2>{{ t("AI 解释", "AI explanation") }}{% if report.explain.model %}{{ t("（", " (") }}{{ report.explain.model }}{{ t("）", ")") }}{% endif %}</h2>
   <div class="kv"><div style="grid-column: span 2">{{ report.explain.text or report.explain.error }}</div></div>
   {% endif %}
 
-  <h2>项目画像</h2>
+  <h2>{{ t("项目画像", "Project profile") }}</h2>
   <div class="kv">
-    <div>Python 要求</div><div>{{ report.scan.python.requires or "未声明" }}{% if report.scan.python.source %} <span class="dim">（{{ report.scan.python.source }}）</span>{% endif %}</div>
-    <div>包管理器</div><div>{{ report.scan.package_managers|join("、") or "未检测到" }}</div>
-    <div>ML 栈</div><div>{% for item in report.scan.ml_stack %}{{ item.name }}{% if item.specifier %}{{ item.specifier }}{% endif %} <span class="dim">({{ item.role.value }})</span>{% if not loop.last %} · {% endif %}{% else %}未检测到{% endfor %}</div>
-    <div>CUDA 诉求</div><div>{{ report.scan.cuda.requested_runtime or "未显式声明" }} <span class="dim">（GPU 需求：{{ report.scan.cuda.gpu_required_strength.value }}）</span></div>
-    <div>入口（猜测）</div><div>{{ report.scan.entrypoints|join("、") or "—" }}</div>
+    <div>{{ t("Python 要求", "Python requirement") }}</div><div>{{ report.scan.python.requires or t("未声明", "not declared") }}{% if report.scan.python.source %} <span class="dim">{{ t("（", " (") }}{{ report.scan.python.source }}{{ t("）", ")") }}</span>{% endif %}</div>
+    <div>{{ t("包管理器", "Package managers") }}</div><div>{{ report.scan.package_managers|join(t("、", ", ")) or t("未检测到", "not detected") }}</div>
+    <div>{{ t("ML 栈", "ML stack") }}</div><div>{% for item in report.scan.ml_stack %}{{ item.name }}{% if item.specifier %}{{ item.specifier }}{% endif %} <span class="dim">({{ item.role.value }})</span>{% if not loop.last %} · {% endif %}{% else %}{{ t("未检测到", "not detected") }}{% endfor %}</div>
+    <div>{{ t("CUDA 诉求", "CUDA request") }}</div><div>{{ report.scan.cuda.requested_runtime or t("未显式声明", "not explicitly declared") }} <span class="dim">{{ t("（GPU 需求：", " (GPU requirement: ") }}{{ report.scan.cuda.gpu_required_strength.value }}{{ t("）", ")") }}</span></div>
+    <div>{{ t("入口（猜测）", "Entrypoints (guessed)") }}</div><div>{{ report.scan.entrypoints|join(t("、", ", ")) or "—" }}</div>
   </div>
 
-  <h2>机器画像</h2>
+  <h2>{{ t("机器画像", "Machine profile") }}</h2>
   <div class="kv">
-    <div>系统</div><div>{{ report.probe.os.name }} {{ report.probe.os.release }} · {{ report.probe.os.arch }}</div>
+    <div>{{ t("系统", "OS") }}</div><div>{{ report.probe.os.name }} {{ report.probe.os.release }} · {{ report.probe.os.arch }}</div>
     <div>Python</div><div>{{ report.probe.python.version }} <span class="dim">{{ report.probe.python.executable }}</span></div>
-    <div>工具链</div><div>uv {{ report.probe.tooling.uv or "—" }} · git {{ report.probe.tooling.git or "—" }} · conda {{ report.probe.tooling.conda or "—" }}</div>
+    <div>{{ t("工具链", "Toolchain") }}</div><div>uv {{ report.probe.tooling.uv or "—" }} · git {{ report.probe.tooling.git or "—" }} · conda {{ report.probe.tooling.conda or "—" }}</div>
     <div>GPU</div>
     <div>
       {% if report.probe.gpu.present %}
-        {% for device in report.probe.gpu.devices %}{{ device.name }}{% if device.vram_bytes %}（{{ (device.vram_bytes / 1073741824)|round(1) }} GiB）{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}
-        <span class="dim">驱动 {{ report.probe.gpu.driver_version or "未知" }}{% if report.probe.gpu.driver_max_cuda %} · CUDA ≤ {{ report.probe.gpu.driver_max_cuda }}{% endif %}</span>
+        {% for device in report.probe.gpu.devices %}{{ device.name }}{% if device.vram_bytes %}{{ t("（", " (") }}{{ (device.vram_bytes / 1073741824)|round(1) }} GiB{{ t("）", ")") }}{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}
+        <span class="dim">{{ t("驱动", "driver") }} {{ report.probe.gpu.driver_version or t("未知", "unknown") }}{% if report.probe.gpu.driver_max_cuda %} · CUDA ≤ {{ report.probe.gpu.driver_max_cuda }}{% endif %}</span>
       {% else %}
-        未检测到 <span class="dim">（{{ report.probe.gpu.reason or "原因未知" }}）</span>
+        {{ t("未检测到", "not detected") }} <span class="dim">{{ t("（", " (") }}{{ report.probe.gpu.reason or t("原因未知", "reason unknown") }}{{ t("）", ")") }}</span>
       {% endif %}
     </div>
   </div>
 
   {% if report.scan.warnings or report.probe.warnings %}
-  <h2>扫描 / 探查提示</h2>
+  <h2>{{ t("扫描 / 探查提示", "Scan / probe notes") }}</h2>
   <ul>
-    {% for note in report.scan.warnings %}<li class="dim">{{ note.code }}：{{ note.message }}</li>{% endfor %}
-    {% for note in report.probe.warnings %}<li class="dim">{{ note.code }}：{{ note.message }}</li>{% endfor %}
+    {% for note in report.scan.warnings %}<li class="dim">{{ note.code }}{{ t("：", ": ") }}{{ note.message }}</li>{% endfor %}
+    {% for note in report.probe.warnings %}<li class="dim">{{ note.code }}{{ t("：", ": ") }}{{ note.message }}</li>{% endfor %}
   </ul>
   {% endif %}
 
   <footer>
-    envdoctor 只做诊断与一次性环境验证，不修改用户环境；结论基于已采集证据，证据不足处标记为 unknown。
+    {{ t("envdoctor 只做诊断与一次性环境验证，不修改用户环境；结论基于已采集证据，证据不足处标记为 unknown。", "envdoctor only diagnoses and verifies in a throwaway environment; it never modifies your real environment. Conclusions are based on collected evidence, and insufficient evidence is marked unknown.") }}
   </footer>
 </main>
 </body>

@@ -834,3 +834,14 @@ src/envdoctor/web/
 | 安全：令牌 / 回环 Host / 同源 / 显式同意 | ✅ 有单测 |
 | 打包：wheel 与 sdist 都带 `web/assets/index.html` | ✅ 已验证安装后可服务 |
 | 未做 | 多用户/鉴权/持久化任务队列（本地单人工具，刻意不做） |
+
+## 28. 变更记录
+
+### 2026-12-25 — 中英双语界面（默认中文）
+
+- 全部用户可见界面支持中文（默认）/ English 切换：CLI 命令/选项帮助与全部输出、CLI/Web/HTML/JSON 报告里的标题、summary、evidence、fix、检查点、overall reason、提示与表格文案，以及知识库规则与包级 CUDA 说明。
+- 语言切换入口：`--lang zh|en`（全局或子命令）、`ENVDOCTOR_LANG=zh|en`、`envdoctor.toml` 顶层 `language`、Web 控制台顶栏语言下拉（`localStorage` 持久化并写入 `?lang=`）。Web API 通过 `?lang=`、`X-Envdoctor-Lang` 请求头或 JSON 体 `lang` 指定单次请求语言。
+- 解析优先级：显式 `--lang` / 请求 `lang` > `ENVDOCTOR_LANG` > 配置 `language` > `zh`。
+- 实现：`src/envdoctor/i18n.py` 提供 `L(zh, en)` 与基于 `ContextVar` 的语言上下文；Web 每个请求与后台任务各自在独立语言上下文中运行（并发安全）。查看历史报告时按请求语言重算判定并重新渲染模板，`report.html` 的 `<html lang>` 与正文语言一致。
+- 数据模型：`Report` 新增 `language` 字段（默认 `zh`，兼容旧报告），已同步 `docs/schemas/report.schema.json`。
+- 测试：新增 `tests/unit/test_i18n.py`（i18n helper、线程隔离、配置/CLI 切换、三态英文报告、HTML `lang`、Web API 语言隔离与切换）；默认中文断言保持不变。

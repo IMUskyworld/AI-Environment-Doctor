@@ -61,6 +61,8 @@ envdoctor web                           # Web console (browser UI, see below)
 envdoctor version                       # Version info
 ```
 
+**Interface language**: Chinese (`zh`) by default. Switch to English with `--lang en` (global or subcommand), `ENVDOCTOR_LANG=en`, `language = "en"` in `envdoctor.toml`, or the 中文/English selector in the Web console (`?lang=en` also works); CLI output, reports (`<html lang>` included), and web API responses follow the selected language.
+
 Common options: `--python 3.12` selects the verification interpreter; `--index-url` overrides the package index; `--extra-index-url` adds extra indexes; `--smoke-cmd "pytest -q"` appends a smoke command (run inside the **target project root** using the throwaway environment); `--timeout` sets the install timeout (defaults to 600s, automatically raised to 1800s for CUDA/PyTorch projects when unspecified); `--keep-env` keeps the temporary environment; `--json` / `--html` write extra report copies; `--config <path>` selects a config file; `--explain` appends an optional AI explanation (off by default).
 
 ### GPU/CUDA honesty rule

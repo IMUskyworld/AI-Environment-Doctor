@@ -6,7 +6,10 @@
 #   3. 用户级配置（Windows: %APPDATA%\envdoctor\config.toml；其它: ~/.config/envdoctor/config.toml）
 #
 # 环境变量优先级最高：ENVDOCTOR_INDEX_URL / ENVDOCTOR_LLM_BASE_URL /
-# ENVDOCTOR_LLM_MODEL / ENVDOCTOR_LLM_API_KEY / ENVDOCTOR_LLM_ENABLED
+# ENVDOCTOR_LLM_MODEL / ENVDOCTOR_LLM_API_KEY / ENVDOCTOR_LLM_ENABLED / ENVDOCTOR_LANG
+
+# 界面语言：zh（中文，默认）或 en（English）；--lang 与 ENVDOCTOR_LANG 可覆盖
+language = "zh"
 
 [defaults]
 # 验证环境使用的安装源（只影响一次性临时环境，不影响你的真实环境）
